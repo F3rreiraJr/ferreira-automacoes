@@ -2,6 +2,11 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-05', 'Telecom', 'Strada', 'Gasolina aditivada', 2, 101.87, 667.09),
+    ('2026-05', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 78.06, 525.08),
+    ('2026-05', 'Telecom', 'Uno prata', 'Gasolina aditivada', 3, 108.33, 722.59),
+    ('2026-05', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 80.41, 543.03),
+    ('2026-05', 'Telecom', 'Moto', 'Gasolina aditivada', 1, 11.54, 76.02),
     ('2026-06', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 73.21, 506.04),
     ('2026-06', 'Telecom', 'Uno branco', 'Gasolina aditivada', 1, 41.38, 283.01),
     ('2026-06', 'Telecom', 'Uno prata', 'Gasolina aditivada', 1, 37.99, 259.82),
@@ -39,6 +44,10 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-05', 'Strada'): (143975, 144504, 54.93),
+    ('2026-05', 'Siena'): (192497, 192813, 36.88),
+    ('2026-05', 'Uno prata'): (138851, 139605, 75.87),
+    ('2026-05', 'Uno branco'): (148150, 148476, 38.8),
     ('2026-06', 'Siena'): (193149, 193410, 35.2),
     ('2026-07', 'Strada'): (145644, 145745, 14.51),
     ('2026-07', 'Uno branco'): (149543, 149860, 36.29),
@@ -60,6 +69,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-05', 'Telecom'): 'Maio: nenhuma nota da Hilux na pasta. A nota do Uno branco de 27/05 estava com nome de junho (27.06), mas a data da nota é 27/05, então entrou em maio.',
     ('2026-06', 'Telecom'): 'Junho: a pasta só tem notas de Siena, Uno branco, Uno prata e Moto (nenhuma de Strada ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-07', 'Telecom'): 'Julho: só 1 abastecimento do Siena e nenhum da Hilux nas notas da pasta. Se faltou nota, o total está menor que o real.',
     ("2026-09", "Telecom"): "Na pasta de setembro também há notas de Retro e Trator (máquinas): ficaram de fora, são da Locações. Uno branco e Hilux com uma foto de quilometragem só, sem como calcular km/l.",
