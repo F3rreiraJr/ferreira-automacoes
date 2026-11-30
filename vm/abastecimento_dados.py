@@ -2,6 +2,11 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-07', 'Telecom', 'Strada', 'Gasolina aditivada', 3, 43.54, 300.0),
+    ('2026-07', 'Telecom', 'Siena', 'Gasolina aditivada', 1, 40.53, 279.23),
+    ('2026-07', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 75.93, 527.1),
+    ('2026-07', 'Telecom', 'Uno prata', 'Gasolina aditivada', 2, 64.29, 440.05),
+    ('2026-07', 'Telecom', 'Moto', 'Gasolina aditivada', 1, 12.77, 88.0),
     ('2026-09', 'Telecom', 'Hilux', 'Diesel S10', 2, 134.27, 1010.01),
     ('2026-09', 'Telecom', 'Strada', 'Gasolina aditivada', 5, 143.99, 950.0),
     ('2026-09', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 76.91, 512.07),
@@ -30,6 +35,9 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-07', 'Strada'): (145644, 145745, 14.51),
+    ('2026-07', 'Uno branco'): (149543, 149860, 36.29),
+    ('2026-07', 'Uno prata'): (140651, 141007, 32.06),
     ("2026-09", "Strada"): (146665, 147229, 113.38),
     ("2026-09", "Siena"): (194854, 195129, 36.33),
     ("2026-09", "Uno prata"): (142028, 142408, 35.90),
@@ -47,6 +55,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-07', 'Telecom'): 'Julho: só 1 abastecimento do Siena e nenhum da Hilux nas notas da pasta. Se faltou nota, o total está menor que o real.',
     ("2026-09", "Telecom"): "Na pasta de setembro também há notas de Retro e Trator (máquinas): ficaram de fora, são da Locações. Uno branco e Hilux com uma foto de quilometragem só, sem como calcular km/l.",
     ("2026-08", "Telecom"): "Sem abastecimento de Moto na pasta de agosto. Strada: a foto de 25/08 mostra o trip e não o total, então não deu para calcular km/l. Uno prata e Hilux sem foto de quilometragem.",
     ("2026-10", "Telecom"): "Notas da pasta somam R$ 2.893,69; o Pix pago ao posto em 31/10 foi R$ 3.398,71 (diferença de R$ 505,02: pode faltar nota na pasta).",
