@@ -481,6 +481,42 @@ def atencoes(d):
     return L
 
 
+MESES_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+
+def aba_abastecimento():
+    """Aba Abastecimento: litros e R$ por veículo e total por mês (dados em abastecimento_dados.py)."""
+    try:
+        import abastecimento_dados as ab
+    except ImportError:
+        return '<p class="mut">Sem dados de abastecimento nesta instalação.</p>'
+    meses = sorted({l[0] for l in ab.LINHAS}, reverse=True)
+    out = ""
+    for m in meses:
+        tl = [l for l in ab.LINHAS if l[0] == m]
+        tot_l, tot_r, tot_n = sum(l[5] for l in tl), sum(l[6] for l in tl), sum(l[4] for l in tl)
+        trs = ""
+        for emp in ("Telecom", "Locações"):
+            ls = sorted((l for l in tl if l[1] == emp), key=lambda l: -l[6])
+            if not ls:
+                continue
+            for l in ls:
+                trs += ('<tr><td>%s</td><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td></tr>'
+                        % (esc(emp), esc(l[2]), esc(l[3]), l[4], ("%.1f" % l[5]).replace(".", ","), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")))
+            sl, sr = sum(l[5] for l in ls), sum(l[6] for l in ls)
+            trs += ('<tr class="mut"><td colspan="3"><b>Subtotal %s</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td></tr>'
+                    % (esc(emp), sum(l[4] for l in ls), ("%.1f" % sl).replace(".", ","), esc(brl(sr))))
+        obs = "".join('<p class="mut">%s: %s</p>' % (esc(e), esc(o)) for (mm, e), o in ab.OBS.items() if mm == m)
+        corpo = ('<div class="stats"><div><b>%s</b><span>Total do mês</span></div><div><b>%s L</b><span>Litros</span></div>'
+                 '<div><b>%d</b><span>Abastecimentos</span></div></div>'
+                 '<div class="tw"><table><tr><th>Empresa</th><th>Veículo</th><th>Combustível</th><th class="n">Vezes</th><th class="n">Litros</th>'
+                 '<th class="n">Valor</th><th class="n">R$/litro</th></tr>%s</table></div>%s'
+                 % (esc(brl(tot_r)), ("%.0f" % tot_l), tot_n, trs, obs))
+        out += cartao("Abastecimento de %s de %s" % (MESES_PT[int(m[5:]) - 1], m[:4]),
+                      "Combustível por veículo, lido das notas e fotos do Drive (posição em %s)." % ab.ATUALIZADO, corpo, {"ok": 1}, True)
+    return out
+
+
 def render(d):
     ct, osd, inad, ctr, fila, cm, sd = (d.get(k) for k in ("contas", "os", "inad", "contratos", "fila", "chatmix", "saude"))
     if sd is None:
@@ -606,15 +642,16 @@ def render(d):
             '<meta http-equiv="refresh" content="300"><meta name="robots" content="noindex,nofollow"><title>Painel Ferreira Telecom</title>'
             '<style>%s</style></head><body><div class="wrap">'
             '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s · a página se atualiza sozinha</div></div></div>%s</header>'
-            '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#sistema">Sistema</a></nav>'
+            '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
             '<div id="resumo" class="grupo">Resumo</div>%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div>'
             '<div id="financeiro" class="grupo">Financeiro</div><div class="grid">%s%s</div>'
             '<div id="operacao" class="grupo">Operação</div><div class="grid">%s%s</div>'
             '<div id="atendimento" class="grupo">Atendimento</div><div class="grid">%s</div>'
+            '<div id="abastecimento" class="grupo">Abastecimento</div><div class="grid">%s</div>'
             '<div id="sistema" class="grupo">Sistema</div><div class="grid">%s</div>'
             '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
-               aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, c_saude))
+               aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_abastecimento(), c_saude))
 
 
 def gerar(saida=None):
