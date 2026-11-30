@@ -34,6 +34,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+import comum  # novas tentativas quando a rede falha (DNS/conexão)
 
 TZ = ZoneInfo("America/Fortaleza")
 UA = "Mozilla/5.0 (compatible; FerreiraTelecom-Relatorio/1.0)"
@@ -47,8 +48,7 @@ def chamar(base, path, token, params, tentativas=3):
                                  headers={"X-Auth": token, "Accept": "application/json", "User-Agent": UA})
     for i in range(tentativas):
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read().decode("utf-8"))
+            return json.loads(comum.abrir(req, timeout=60).decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 429 and i < tentativas - 1:  # estourou o limite: espera e tenta de novo
                 time.sleep(int(os.environ.get("CHATMIX_PAUSA_SEG", "31")) * 2)
@@ -202,6 +202,7 @@ def enviar_whatsapp(msg):
 
 # ------------------------------------------------------------------------ main
 def main():
+    comum.modo_relatorio()  # relatórios agendados esperam mais quando a rede falha
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     sem_envio = "--sem-envio" in sys.argv
     try:

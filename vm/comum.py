@@ -6,7 +6,9 @@ import html
 import json
 import os
 import re
+import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,53 @@ def hoje():
     return agora().date()
 
 
+# ------------------------------------------------------------------ rede instável
+# A VM às vezes perde o DNS por alguns minutos ("Temporary failure in name resolution"). Em vez de desistir na hora,
+# as chamadas esperam e tentam de novo. Uso interativo (bot, painel): espera curta. Relatórios das 7h: aguentam ~7 min.
+ESPERAS_REDE = (5, 15)
+ESPERAS_RELATORIO = (15, 45, 120, 240)
+_rede_caiu_em = 0.0   # quando as tentativas se esgotaram pela última vez (as próximas chamadas não esperam de novo)
+
+
+def modo_relatorio():
+    """Chamado no início dos relatórios agendados: eles esperam mais tempo quando a rede falha."""
+    global ESPERAS_REDE
+    ESPERAS_REDE = ESPERAS_RELATORIO
+
+
+def abrir(req, timeout=60, leitura=True):
+    """Abre a requisição e devolve o corpo (bytes). Se a rede falhar de forma passageira (DNS, conexão, tempo esgotado,
+    502/503/504), espera e tenta de novo. leitura=False é para ENVIOS (ex.: Telegram): só repete quando a falha foi
+    antes de enviar (DNS/conexão), para não mandar a mesma mensagem duas vezes. Esgotadas as tentativas, levanta o
+    último erro, como se não houvesse nova tentativa (quem chama já trata URLError/HTTPError)."""
+    global _rede_caiu_em
+    esperas = () if time.time() - _rede_caiu_em < 600 else tuple(ESPERAS_REDE)
+    ultimo = None
+    for i, espera in enumerate((0,) + esperas):
+        if espera:
+            print(f"Rede instável, tentando de novo em {espera}s ({i}/{len(esperas)}).", file=sys.stderr)
+            time.sleep(espera)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if leitura and e.code in (502, 503, 504):
+                ultimo = e
+                continue
+            raise
+        except urllib.error.URLError as e:
+            ultimo = e
+            continue
+        except (socket.timeout, TimeoutError, ConnectionError) as e:
+            if not leitura:
+                raise
+            ultimo = e
+            continue
+    if esperas:
+        _rede_caiu_em = time.time()
+    raise ultimo
+
+
 # ------------------------------------------------------------------------- SGP
 def sgp(path, **params):
     try:
@@ -37,8 +86,7 @@ def sgp(path, **params):
     req = urllib.request.Request(base.rstrip("/") + path, data=urllib.parse.urlencode(dados).encode(),
                                  method="POST", headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.loads(r.read().decode("utf-8"))
+        return json.loads(abrir(req, timeout=120).decode("utf-8"))
     except urllib.error.HTTPError as e:
         raise SystemExit(f"Erro {e.code} em {path}: {e.read().decode('utf-8', 'ignore')[:200]}")
     except urllib.error.URLError as e:
@@ -138,8 +186,7 @@ def telegram_enviar(texto):
     def chamar(corpo):
         req = urllib.request.Request(f"{api}/bot{token}/sendMessage", data=json.dumps(corpo).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read().decode("utf-8")).get("ok", False)
+        return json.loads(abrir(req, timeout=30, leitura=False).decode("utf-8")).get("ok", False)
 
     ok = True
     pedaco = ""

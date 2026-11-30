@@ -43,6 +43,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+import comum  # novas tentativas quando a rede falha (DNS/conexão)
 
 TZ = ZoneInfo("America/Fortaleza")
 UA = "Mozilla/5.0 (compatible; FerreiraTelecom-Relatorio/1.0)"
@@ -56,8 +57,7 @@ def sgp(base, app, token, path, **params):
     req = urllib.request.Request(base + path, data=urllib.parse.urlencode(dados).encode(), method="POST",
                                  headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.loads(r.read().decode("utf-8"))
+        return json.loads(comum.abrir(req, timeout=120).decode("utf-8"))
     except urllib.error.HTTPError as e:
         raise SystemExit(f"Erro {e.code} em {path}: {e.read().decode('utf-8', 'ignore')[:300]}")
     except urllib.error.URLError as e:
@@ -110,8 +110,7 @@ def chatmix_get(base, token, path, params, tentativas=3):
                                  headers={"X-Auth": token, "Accept": "application/json", "User-Agent": UA})
     for i in range(tentativas):
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read().decode("utf-8"))
+            return json.loads(comum.abrir(req, timeout=60).decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 429 and i < tentativas - 1:
                 time.sleep(int(os.environ.get("CHATMIX_PAUSA_SEG", "31")) * 2)
@@ -372,6 +371,7 @@ def enviar_whatsapp(msg):
 
 # ------------------------------------------------------------------------ main
 def main():
+    comum.modo_relatorio()  # relatórios agendados esperam mais quando a rede falha
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     sem_envio = "--sem-envio" in sys.argv
     try:

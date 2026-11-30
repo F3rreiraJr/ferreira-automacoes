@@ -91,6 +91,31 @@ def checar_relatorios(agora):
     return p
 
 
+def checar_atualizador(agora):
+    """Avisa se a atualização automática (GitHub) falhou sem parar por mais de 1 hora (ela roda de 5 em 5 min)."""
+    caminho = os.environ.get("ATUALIZADOR_LOG", "/var/lib/relatorio-sgp/atualizador/atualizador.log")
+    try:
+        with open(caminho, encoding="utf-8", errors="ignore") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 20000))
+            linhas = f.read().splitlines()
+    except OSError:
+        return []
+    falhas = []
+    for l in linhas:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) não consegui buscar do GitHub", l)
+        if m:
+            try:
+                falhas.append(datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=agora.tzinfo))
+            except ValueError:
+                pass
+    recentes = [x for x in falhas if timedelta(0) <= agora - x <= timedelta(hours=1)]
+    if len(recentes) >= 10 and agora - max(recentes) <= timedelta(minutes=15):
+        return [("atualizador_github", "A atualização automática não consegue baixar do GitHub há mais de 1 hora "
+                                       "(provável falha de internet/DNS na VM).")]
+    return []
+
+
 def checar_sgp():
     base = os.environ.get("SGP_URL")
     if not base:
@@ -107,7 +132,7 @@ def checar_sgp():
 def main():
     rapido, sem_envio = "--rapido" in sys.argv, "--sem-envio" in sys.argv
     agora = c.agora()
-    problemas = checar_servico() + checar_disco() + checar_memoria()
+    problemas = checar_servico() + checar_disco() + checar_memoria() + checar_atualizador(agora)
     if not rapido:
         problemas += checar_relatorios(agora) + checar_sgp()
 
@@ -128,7 +153,7 @@ def main():
             novos.append(texto)
             ativos[chave] = agora_iso
     resolvidos = [k for k in list(ativos) if k not in {k2 for k2, _ in problemas}
-                  and (rapido is False or k.split("_")[0] in ("servico", "disco", "memoria"))]
+                  and (rapido is False or k.split("_")[0] in ("servico", "disco", "memoria", "atualizador"))]
     for k in resolvidos:
         ativos.pop(k)
     msg = []
