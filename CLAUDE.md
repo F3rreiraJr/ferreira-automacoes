@@ -103,6 +103,5 @@ Instalador dos agendamentos: `/opt/relatorio-sgp/instalar_agendamentos.sh` (prec
 
 ## Rastreamento (Mobiltracker, 30/11/2026)
 - `mobiltracker.py` (só leitura; chave MOBILTRACKER_KEY em /etc/relatorio-sgp.env, nunca mostrar). Comando do bot: "testar rastreador".
-- 5 rastreadores: Fan 150 = Moto; SIENA = Siena; STRADA QSC-8525 = Strada; Uno MXM 7238 = Uno branco; Uno mille = Uno prata. Hilux não aparece na
-  conta (perguntar à empresa); Astra e Gerador não têm rastreador.
+- 5 rastreadores: Fan 150 = Moto; SIENA = Siena; STRADA QSC-8525 = Strada; Uno MXM 7238 = Uno branco; Uno mille = Uno prata. A Hilux está em OUTRA conta da Mobiltracker: precisa de MOBILTRACKER_KEY_2 (o script já aceita até 3 contas); Astra e Gerador não têm rastreador.
 - O relatório diário da API (`/tracker-day-summary`) parou de atualizar em 13/11/2026: o km é calculado pelo histórico de posições (`/trackers/<id>/history`).

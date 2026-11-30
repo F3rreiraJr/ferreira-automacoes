@@ -24,36 +24,45 @@ def nome_veiculo(nome_rastreador):
 BASE = os.environ.get("MOBILTRACKER_URL", "https://api.mobiltracker.com.br").rstrip("/")
 
 
-def _chave():
-    """MOBILTRACKER_KEY do ambiente; se o serviço começou antes da chave existir, lê direto do arquivo de configuração."""
-    v = os.environ.get("MOBILTRACKER_KEY", "").strip()
+def _var(conta):
+    return "MOBILTRACKER_KEY" if conta == 1 else f"MOBILTRACKER_KEY_{conta}"
+
+
+def contas_com_chave():
+    """Contas da Mobiltracker com chave configurada (1 = MOBILTRACKER_KEY; 2 = MOBILTRACKER_KEY_2, a da Hilux...)."""
+    return [n for n in (1, 2, 3) if _chave(n)]
+
+
+def _chave(conta=1):
+    """Chave da conta no ambiente; se o serviço começou antes da chave existir, lê direto do arquivo de configuração."""
+    v = os.environ.get(_var(conta), "").strip()
     if v:
         return v
     try:
         with open("/etc/relatorio-sgp.env", encoding="utf-8") as f:
             for linha in f:
-                if linha.startswith("MOBILTRACKER_KEY="):
+                if linha.startswith(_var(conta) + "="):
                     return linha.split("=", 1)[1].strip().strip("\"'")
     except OSError:
         pass
     return ""
 
 
-def api(caminho, **params):
-    chave = _chave()
+def api(caminho, conta=1, **params):
+    chave = _chave(conta)
     if not chave:
-        raise RuntimeError("MOBILTRACKER_KEY não está definida em /etc/relatorio-sgp.env")
+        raise RuntimeError(f"{_var(conta)} não está definida em /etc/relatorio-sgp.env")
     url = BASE + caminho + (("?" + urllib.parse.urlencode(params)) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": "AuthDevice " + chave, "Accept": "application/json",
                                                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) FerreiraTelecom"})
     return json.loads(c.abrir(req, timeout=60))
 
 
-def km_por_dia(dias=7):
+def km_por_dia(dias=7, conta=1):
     """{nome_do_veiculo: {'AAAA-MM-DD': km}} dos últimos N dias (distância em metros na API -> km)."""
     fim = c.hoje()
     ini = fim - timedelta(days=dias - 1)
-    r = api("/tracker-day-summary", start=ini.isoformat(), end=fim.isoformat())
+    r = api("/tracker-day-summary", conta, start=ini.isoformat(), end=fim.isoformat())
     out = {}
     for s in r.get("summaries", []):
         nome = s.get("trackerName") or str(s.get("trackerId"))
@@ -61,22 +70,23 @@ def km_por_dia(dias=7):
     return out, r.get("lastUpdate")
 
 
-def status_rastreadores():
-    return api("/trackers/status")
+def status_rastreadores(conta=1):
+    return api("/trackers/status", conta)
 
 
 def rastreadores():
-    """{id: nome}. Só o relatório diário traz o nome; o id também vem do status."""
+    """{(conta, id): nome} de todas as contas com chave. Só o relatório diário traz o nome; o id também vem do status."""
     out = {}
-    try:
-        for t in api("/trackers/status"):
-            out[t.get("trackerId")] = str(t.get("trackerId"))
-    except (urllib.error.URLError, ValueError):
-        pass
     fim = c.hoje()
-    r = api("/tracker-day-summary", start=(fim - timedelta(days=30)).isoformat(), end=fim.isoformat())
-    for s_ in r.get("summaries", []):
-        out[s_.get("trackerId")] = (s_.get("trackerName") or str(s_.get("trackerId"))).strip()
+    for conta in contas_com_chave():
+        try:
+            for t in api("/trackers/status", conta):
+                out[(conta, t.get("trackerId"))] = str(t.get("trackerId"))
+        except (urllib.error.URLError, ValueError):
+            pass
+        r = api("/tracker-day-summary", conta, start=(fim - timedelta(days=30)).isoformat(), end=fim.isoformat())
+        for s_ in r.get("summaries", []):
+            out[(conta, s_.get("trackerId"))] = (s_.get("trackerName") or str(s_.get("trackerId"))).strip()
     return out
 
 
@@ -94,10 +104,10 @@ def _dist_km(a, b):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def km_do_dia(tid, dia):
+def km_do_dia(tid, dia, conta=1):
     """Km rodados no dia (Fortaleza) somando as distâncias entre os pontos do histórico. Ignora saltos de GPS impossíveis."""
     ini, fim = _utc(dia), _utc(dia + timedelta(days=1))
-    pts = api(f"/trackers/{tid}/history/{ini}/{fim}", distance=30, accuracy="high")
+    pts = api(f"/trackers/{tid}/history/{ini}/{fim}", conta, distance=30, accuracy="high")
     pts = [p_ for p_ in pts if isinstance(p_, dict) and p_.get("latitude") is not None]
     total = 0.0
     for a_, b_ in zip(pts, pts[1:]):
@@ -113,8 +123,8 @@ def km_do_dia(tid, dia):
     return total, len(pts)
 
 
-def ultima_posicao_em(tid):
-    r = api(f"/trackers/{tid}/last-location")
+def ultima_posicao_em(tid, conta=1):
+    r = api(f"/trackers/{tid}/last-location", conta)
     return r.get("time")
 
 
@@ -128,17 +138,17 @@ def testar():
     print(f"{len(nomes)} rastreador(es).")
     hoje = c.hoje()
     agora = datetime.now(timezone.utc)
-    for tid, nome in sorted(nomes.items(), key=lambda x: x[1]):
-        linha = [f"- {nome_veiculo(nome)} (rastreador \"{nome}\", id {tid}):"]
+    for (conta, tid), nome in sorted(nomes.items(), key=lambda x: x[1]):
+        linha = [f"- {nome_veiculo(nome)} (rastreador \"{nome}\", conta {conta}, id {tid}):"]
         try:
-            t = ultima_posicao_em(tid)
+            t = ultima_posicao_em(tid, conta)
             idade = (agora - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 3600
             linha.append(f"último sinal há {idade:.1f} h" if idade < 48 else f"último sinal há {idade / 24:.0f} dias")
         except Exception as e:
             linha.append(f"sem posição ({type(e).__name__})")
         for rot, dia in (("ontem", hoje - timedelta(days=1)), ("hoje", hoje)):
             try:
-                km, n = km_do_dia(tid, dia)
+                km, n = km_do_dia(tid, dia, conta)
                 linha.append(f"{rot}: {km:.0f} km ({n} pontos)")
             except Exception as e:
                 linha.append(f"{rot}: erro {type(e).__name__}")
