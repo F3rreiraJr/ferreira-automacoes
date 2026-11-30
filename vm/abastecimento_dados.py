@@ -2,6 +2,10 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-02', 'Telecom', 'Siena', 'Gasolina aditivada', 4, 115.35, 695.52),
+    ('2026-02', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 82.43, 497.02),
+    ('2026-02', 'Telecom', 'Uno prata', 'Gasolina aditivada', 1, 33.46, 201.75),
+    ('2026-02', 'Telecom', 'Moto', 'Gasolina aditivada', 2, 27.03, 163.0),
     ('2026-03', 'Telecom', 'Hilux', 'Diesel S10', 1, 66.67, 472.03),
     ('2026-03', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 71.88, 457.05),
     ('2026-03', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 74.76, 475.08),
@@ -53,6 +57,8 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-02', 'Siena'): (189796, 190522, 75.21),
+    ('2026-02', 'Uno branco'): (146102, 146467, 40.63),
     ('2026-03', 'Uno branco'): (146838, 147135, 37.94),
     ('2026-04', 'Siena'): (191491, 192144, 72.4),
     ('2026-04', 'Uno branco'): (147438, 147822, 39.55),
@@ -81,6 +87,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-02', 'Telecom'): 'Fevereiro: nenhuma nota da Strada nem da Hilux. Em 14/02 a Siena tem 2 notas seguidas (R$ 156,64 e R$ 90,84, um mesmo abastecimento dividido), contadas como 2.',
     ('2026-03', 'Telecom'): 'Março: nenhuma nota da Strada. O Gerador (diesel, nota de 03/03) estava na pasta da Telecom e foi incluído. A Siena só tem foto do velocímetro de um dia, então não deu para calcular o km/l dela.',
     ('2026-04', 'Telecom'): 'Abril: a pasta só tem notas de Siena, Uno branco e Moto (nenhuma de Strada, Uno prata ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-05', 'Telecom'): 'Maio: nenhuma nota da Hilux na pasta. A nota do Uno branco de 27/05 estava com nome de junho (27.06), mas a data da nota é 27/05, então entrou em maio.',
