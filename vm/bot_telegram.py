@@ -254,6 +254,7 @@ def texto_ajuda():
     L += ["", "O caixa aceita data: /caixa amanhã, /caixa dia 20, /caixa 15/12, /caixa sexta, /caixa semana",
           "", "Leads: mande aqui a planilha de leads do SGP (.xlsx ou .csv) e depois escreva: cruzar leads. "
           "Para apagar a planilha da VM: apagar leads.",
+          "", "Feedback da auditoria: toque nos botões que vêm depois do relatório das 7h05. Para rever o que você respondeu: feedback.",
           "", "Também respondo perguntas, por texto ou áudio:",
           "- quanto recebemos esta semana? / hoje / mês passado",
           "- quantas OS abertas? / quantas OS fechadas ontem?",
@@ -474,6 +475,30 @@ def registrar_feedback(reg):
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
 
 
+def mostrar_feedback(chat, quantos=10):
+    """Mostra as últimas respostas do dono às auditorias (para ele conferir e para a próxima auditoria usar)."""
+    arq = os.path.join(preparar_saida()["RELATORIO_DIR"], FEEDBACK_ARQ)
+    try:
+        with open(arq, encoding="utf-8") as f:
+            regs = [json.loads(l) for l in f if l.strip()][-quantos:]
+    except OSError:
+        regs = []
+    if not regs:
+        enviar(chat, "Ainda não há respostas de feedback. Elas aparecem aqui depois que você tocar nos botões abaixo "
+                     "do relatório de auditoria das 7h05.")
+        return
+    nomes = {"ok": "Certa", "erro": "Tem erro", "falta": "Faltou algo"}
+    L = ["Últimas respostas às auditorias:"]
+    for r in regs:
+        try:
+            quando = datetime.fromisoformat(r.get("quando", "")).strftime("%d/%m %H:%M")
+        except ValueError:
+            quando = "?"
+        L.append(f"- {quando} | {r.get('auditoria', '?')} | {nomes.get(r.get('avaliacao'), '?')}"
+                 + (f" | {r['nota']}" if r.get("nota") else ""))
+    enviar(chat, "\n".join(L))
+
+
 def tratar_botao(cq):
     """Resposta do dono aos botões 'Certa / Tem erro / Faltou algo' que vêm depois da auditoria diária."""
     if not DONO or str((cq.get("from") or {}).get("id", "")) != DONO:
@@ -602,6 +627,9 @@ def tratar(msg):
     texto = (msg.get("text") or "").strip()
     if sem_acento(texto.lower()).strip("/ ") in ("apagar leads", "apagar a planilha", "apagar planilha"):
         apagar_leads(chat)
+        return
+    if sem_acento(texto.lower()).strip("/ ") in ("feedback", "ver feedback", "feedbacks"):
+        mostrar_feedback(chat)
         return
     agente, args = interpretar(texto)
     if chat in aguardando_nota:  # a frase que o dono escreve depois de "Tem erro" / "Faltou algo"
