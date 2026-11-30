@@ -30,7 +30,7 @@ import threading
 import time
 import urllib.parse
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import comum as c
@@ -311,6 +311,44 @@ def coletar_saude(agora):
     return {"problemas": [t for _, t in problemas], "relatorios": rel, "memoria_pct": mem, "disco_pct": disco}
 
 
+def coletar_frota(cache, hoje, agora):
+    """Rastreadores (Mobiltracker): último sinal e km por dia (7 dias). Dias passados ficam guardados; só hoje é refeito."""
+    import mobiltracker as mt
+    fr = cache.setdefault("frota_km", {})
+    for k in [k for k in fr if (hoje - datetime.fromisoformat(k.split("|")[2]).date()).days > 9]:
+        fr.pop(k)
+    lista = mt.rastreadores()
+    veic, novas = [], 0
+    for (conta, tid), nome in sorted(lista.items(), key=lambda x: mt.nome_veiculo(x[1])):
+        v = {"nome": mt.nome_veiculo(nome), "sinal_h": None, "dias": [], "km_ok": True}
+        try:
+            t = mt.ultima_posicao_em(tid, conta)
+            v["sinal_h"] = (datetime.now(timezone.utc) - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 3600
+        except Exception as e:
+            print(f"Frota: sem posição de um rastreador ({type(e).__name__})", file=sys.stderr)
+        for i in range(6, -1, -1):
+            dia = hoje - timedelta(days=i)
+            chave = f"{conta}|{tid}|{dia.isoformat()}"
+            if dia != hoje and chave in fr:
+                v["dias"].append(fr[chave])
+                continue
+            if dia != hoje and novas >= 12:  # poucos pedidos por rodada; o resto entra nas próximas
+                v["dias"].append(None)
+                continue
+            try:
+                km, _n = mt.km_do_dia(tid, dia, conta)
+                novas += 0 if dia == hoje else 1
+                v["dias"].append(round(km, 1))
+                if dia != hoje:
+                    fr[chave] = round(km, 1)
+            except Exception as e:
+                v["dias"].append(None)
+                v["km_ok"] = False
+                print(f"Frota: km indisponível ({type(e).__name__})", file=sys.stderr)
+        veic.append(v)
+    return {"veiculos": veic, "datas": [(hoje - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]}
+
+
 def coletar_tudo():
     agora, hoje = c.agora(), c.hoje()
     cache = c.carregar_estado(CACHE)
@@ -329,6 +367,12 @@ def coletar_tudo():
     secao("os", lambda: coletar_os(hoje))
     secao("inad", lambda: com_cache(cache, "inad", 60, lambda: coletar_inad(hoje)))
     secao("contratos", lambda: com_cache(cache, "contratos", 120, lambda: coletar_contratos(hoje)))
+    try:
+        import mobiltracker as _mt
+        if _mt.contas_com_chave():
+            secao("frota", lambda: coletar_frota(cache, hoje, agora))
+    except ImportError:
+        pass
     if os.environ.get("PAINEL_CHATMIX") != "0" and os.environ.get("CHATMIX_DOMINIO") and os.environ.get("CHATMIX_PUBLIC"):
         secao("fila", lambda: com_cache(cache, "fila", 2, coletar_chatmix_fila))
         atualizar_chatmix(cache, agora, hoje)
@@ -418,7 +462,7 @@ nav a{padding:9px 18px;font-size:14px;cursor:pointer}
 .aba,.mes{scroll-margin-top:64px}
 nav a.on,.wrap:not(:has(.aba:target)):not(:has(.mes:target)) nav a[href="#resumo"],
 .wrap:has(#financeiro:target) nav a[href="#financeiro"],.wrap:has(#operacao:target) nav a[href="#operacao"],
-.wrap:has(#atendimento:target) nav a[href="#atendimento"],.wrap:has(#sistema:target) nav a[href="#sistema"],
+.wrap:has(#atendimento:target) nav a[href="#atendimento"],.wrap:has(#frota:target) nav a[href="#frota"],.wrap:has(#sistema:target) nav a[href="#sistema"],
 .wrap:has(#abastecimento:target) nav a[href="#abastecimento"],.wrap:has(#abastecimento .mes:target) nav a[href="#abastecimento"]
 {background:var(--accent);border-color:var(--accent);color:#fff}
 .aba>.grupo:first-child{margin-top:14px}
@@ -724,6 +768,36 @@ def render(d):
         corpo += '<p class="mut">Os atendimentos por atendente aparecem aqui assim que o primeiro dia for carregado (a partir das 8h).</p>'
     c_at = cartao("Atendimento (Chatmix)", "Fila agora e o que cada atendente encerrou.", corpo, dado, True) if (fila or cm) else ""
 
+    # ---------------------------------------------------------------- frota
+    fr = d.get("frota")
+    tem_frota = "frota" in d
+    corpo = ""
+    if fr:
+        datas = fr["datas"]
+        ab_ = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+        cab = "".join('<th class="n">%s</th>' % esc(ab_[(datetime.fromisoformat(x).weekday() + 1) % 7] + " " + x[8:10]) for x in datas)
+        trs, tot_hoje, tot_7 = "", 0.0, 0.0
+        for v in fr["veiculos"]:
+            h = v["sinal_h"]
+            sinal = "-" if h is None else ('<span class="pill ok">agora</span>' if h < 0.5 else '<span class="pill %s">há %s</span>' % ("att" if h < 24 else "bad", ("%.1f h" % h) if h < 48 else ("%d dias" % round(h / 24))))
+            cels = "".join('<td class="n">%s</td>' % ("-" if k is None else ("%.0f" % k)) for k in v["dias"])
+            ks = [k for k in v["dias"] if k is not None]
+            tot_7 += sum(ks)
+            if v["dias"] and v["dias"][-1] is not None:
+                tot_hoje += v["dias"][-1]
+            trs += '<tr><td><b>%s</b></td><td>%s</td>%s<td class="n"><b>%s</b></td></tr>' % (esc(v["nome"]), sinal, cels, ("%.0f km" % sum(ks)) if ks else "-")
+        barras_f = barras([{"nome": v["nome"], "km": sum(k for k in v["dias"] if k is not None)} for v in fr["veiculos"]], "km",
+                          lambda i: "%.0f km" % i["km"])
+        corpo = ('<div class="stats"><div><b>%.0f km</b><span>Rodados hoje (até agora)</span></div><div><b>%.0f km</b><span>Rodados em 7 dias</span></div>'
+                 '<div><b>%d</b><span>Veículos rastreados</span></div></div>'
+                 '<h3>Km por veículo em 7 dias</h3>%s'
+                 '<h3>Km por dia</h3><div class="tw"><table><tr><th>Veículo</th><th>Último sinal</th>%s<th class="n">Total</th></tr>%s</table></div>'
+                 '<p class="mut">Km calculado pelo histórico de posições do rastreador (estimativa; o odômetro do painel do carro pode diferir um pouco). '
+                 'Hilux, Astra e Gerador não aparecem porque não estão nesta conta/não têm rastreador.</p>'
+                 % (tot_hoje, tot_7, len(fr["veiculos"]), barras_f, cab, trs))
+    c_frota = cartao("Frota (rastreadores)", "Último sinal e quilômetros rodados por veículo, direto do rastreamento.", corpo, fr, True) if tem_frota else ""
+    aba_frota = ('<div class="aba" id="frota"><div class="grid">%s</div></div>' % c_frota) if tem_frota else ""
+
     # ---------------------------------------------------------------- sistema
     corpo = ""
     if sd:
@@ -744,16 +818,16 @@ def render(d):
             '<noscript><meta http-equiv="refresh" content="300"></noscript><meta name="robots" content="noindex,nofollow"><title>Painel Ferreira Telecom</title>'
             '<style>%s</style></head><body data-min="__MIN__"><div class="wrap">'
             '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s</div></div></div><div class="dir">%s<div class="ctl"><label>Atualizar a cada <select id="intv"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label><button type="button" id="agora">Atualizar agora</button><span id="msgctl"></span></div></div></header>'
-            '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
+            '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a>%s<a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
             '<div class="aba" id="resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
             '<div class="aba" id="financeiro"><div class="grid">%s%s</div></div>'
             '<div class="aba" id="operacao"><div class="grid">%s%s</div></div>'
             '<div class="aba" id="atendimento"><div class="grid">%s</div></div>'
-            '<div class="aba" id="abastecimento">%s</div>'
+            '%s<div class="aba" id="abastecimento">%s</div>'
             '<div class="aba" id="sistema"><div class="grid">%s</div></div>'
             '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div><script>%s</script></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
-               aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_abastecimento(), c_saude, JS))
+               '<a href="#frota">Frota</a>' if tem_frota else "", aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_frota, aba_abastecimento(), c_saude, JS))
 
 
 def gerar(saida=None):
