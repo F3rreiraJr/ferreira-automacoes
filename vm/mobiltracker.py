@@ -90,10 +90,29 @@ def rastreadores():
     return out
 
 
-def _utc(dia, hora_local=0):
+FORMATOS_DATA = ("%Y-%m-%dT%H%M%SZ", "%Y-%m-%dT%H:%M:%SZ", "%Y%m%dT%H%M%SZ")  # o exemplo da documentação usa o 1º
+_formato_ok = [0]
+
+
+def _utc(dia, hora_local=0, formato=None):
     """Início do dia local (Fortaleza, UTC-3) em UTC ISO."""
     d = datetime(dia.year, dia.month, dia.day, tzinfo=timezone(timedelta(hours=-3))) + timedelta(hours=hora_local)
-    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return d.astimezone(timezone.utc).strftime(formato or FORMATOS_DATA[_formato_ok[0]])
+
+
+def _historico(tid, dia, conta):
+    """Consulta o histórico do dia; se o formato da data for recusado, tenta os outros e guarda o que funcionou."""
+    ultimo = None
+    for i in [_formato_ok[0]] + [k for k in range(len(FORMATOS_DATA)) if k != _formato_ok[0]]:
+        f = FORMATOS_DATA[i]
+        try:
+            pts = api(f"/trackers/{tid}/history/{_utc(dia, formato=f)}/{_utc(dia + timedelta(days=1), formato=f)}", conta,
+                      distance=30, accuracy="high")
+            _formato_ok[0] = i
+            return pts
+        except urllib.error.HTTPError as e:
+            ultimo = e
+    raise ultimo
 
 
 def _dist_km(a, b):
@@ -106,8 +125,7 @@ def _dist_km(a, b):
 
 def km_do_dia(tid, dia, conta=1):
     """Km rodados no dia (Fortaleza) somando as distâncias entre os pontos do histórico. Ignora saltos de GPS impossíveis."""
-    ini, fim = _utc(dia), _utc(dia + timedelta(days=1))
-    pts = api(f"/trackers/{tid}/history/{ini}/{fim}", conta, distance=30, accuracy="high")
+    pts = _historico(tid, dia, conta)
     pts = [p_ for p_ in pts if isinstance(p_, dict) and p_.get("latitude") is not None]
     total = 0.0
     for a_, b_ in zip(pts, pts[1:]):
@@ -150,6 +168,8 @@ def testar():
             try:
                 km, n = km_do_dia(tid, dia, conta)
                 linha.append(f"{rot}: {km:.0f} km ({n} pontos)")
+            except urllib.error.HTTPError as e:
+                linha.append(f"{rot}: erro HTTP {e.code}")
             except Exception as e:
                 linha.append(f"{rot}: erro {type(e).__name__}")
         print(" ".join(linha))
