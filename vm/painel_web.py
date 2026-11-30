@@ -28,6 +28,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.parse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -225,12 +226,15 @@ def atualizar_chatmix(cache, agora, hoje):
         h = dias.get(hoje.isoformat())
         if not h or agora - datetime.fromisoformat(h["em"]) >= timedelta(minutes=20):
             buscar(hoje)
-        for i in range(1, 7):  # ontem, anteontem... só 1 por rodada
-            dia = hoje - timedelta(days=i)
-            item = dias.get(dia.isoformat())
-            if not item or item["em"][:10] == dia.isoformat():  # não tem, ou foi pego antes do fim do dia
-                buscar(dia)
-                break
+        ult = cache.get("cm_backfill")
+        if not ult or agora - datetime.fromisoformat(ult) >= timedelta(minutes=10):  # com atualização de 1 min não estoura o limite
+            for i in range(1, 7):  # ontem, anteontem... só 1 por rodada
+                dia = hoje - timedelta(days=i)
+                item = dias.get(dia.isoformat())
+                if not item or item["em"][:10] == dia.isoformat():  # não tem, ou foi pego antes do fim do dia
+                    buscar(dia)
+                    cache["cm_backfill"] = agora.isoformat(timespec="seconds")
+                    break
         cache.pop("cm_falha", None)
     except (Exception, SystemExit) as e:
         cache["cm_falha"] = agora.isoformat(timespec="seconds")
@@ -326,7 +330,7 @@ def coletar_tudo():
     secao("inad", lambda: com_cache(cache, "inad", 60, lambda: coletar_inad(hoje)))
     secao("contratos", lambda: com_cache(cache, "contratos", 120, lambda: coletar_contratos(hoje)))
     if os.environ.get("PAINEL_CHATMIX") != "0" and os.environ.get("CHATMIX_DOMINIO") and os.environ.get("CHATMIX_PUBLIC"):
-        secao("fila", lambda: com_cache(cache, "fila", 8, coletar_chatmix_fila))
+        secao("fila", lambda: com_cache(cache, "fila", 2, coletar_chatmix_fila))
         atualizar_chatmix(cache, agora, hoje)
         d["chatmix"] = montar_chatmix(cache, hoje)
     secao("saude", lambda: coletar_saude(agora))
@@ -424,6 +428,12 @@ nav a.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .stats small{display:block;margin-top:2px}
 .bar .v{min-width:120px;text-align:right}
 .delta{font-size:12px;font-weight:600}.delta.up{color:var(--crit)}.delta.down{color:var(--good)}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.ctl select,.ctl button{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
+.ctl button:hover,.ctl select:hover,.ctl button:focus-visible,.ctl select:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.ctl button[disabled]{opacity:.6;cursor:wait}
+.dir{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+@media (max-width:640px){.dir{align-items:flex-start}}
 @media (max-width:480px){nav a{padding:8px 13px;font-size:13px}}
 """
 
@@ -603,6 +613,13 @@ function ir(){var h=location.hash.slice(1);var id=aba(h||g('aba')||'resumo');if(
 window.addEventListener('hashchange',ir);
 document.querySelectorAll('.subtabs button').forEach(function(b){b.addEventListener('click',function(){mes(b.getAttribute('data-mes'))})});
 mes(g('mes')||'');ir();
+var min=parseInt(document.body.getAttribute('data-min'),10);if(!(min>0))min=10;
+var sel=document.getElementById('intv'),bt=document.getElementById('agora'),msg=document.getElementById('msgctl');
+if(sel)sel.value=String(min);
+function post(u){return fetch(u,{method:'POST',headers:{'X-Painel':'1'},credentials:'same-origin'})}
+if(sel)sel.addEventListener('change',function(){msg.textContent='Salvando...';post('/intervalo?min='+sel.value).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='Não consegui salvar.'})});
+if(bt)bt.addEventListener('click',function(){bt.disabled=true;msg.textContent='Atualizando...';post('/atualizar').then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){bt.disabled=false;msg.textContent='Não consegui atualizar agora.'})});
+setTimeout(function(){location.reload()},min*60000);
 })();
 """
 
@@ -733,9 +750,9 @@ def render(d):
     aviso = ('<p class="err">Algumas partes não carregaram na última atualização: %s.</p>' % esc(", ".join(erros))) if erros else ""
     data_br = "%s/%s/%s" % (d["hoje"][8:10], d["hoje"][5:7], d["hoje"][:4])
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<meta http-equiv="refresh" content="300"><meta name="robots" content="noindex,nofollow"><title>Painel Ferreira Telecom</title>'
-            '<style>%s</style></head><body><div class="wrap">'
-            '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s · a página se atualiza sozinha</div></div></div>%s</header>'
+            '<noscript><meta http-equiv="refresh" content="300"></noscript><meta name="robots" content="noindex,nofollow"><title>Painel Ferreira Telecom</title>'
+            '<style>%s</style></head><body data-min="__MIN__"><div class="wrap">'
+            '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s</div></div></div><div class="dir">%s<div class="ctl"><label>Atualizar a cada <select id="intv"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label><button type="button" id="agora">Atualizar agora</button><span id="msgctl"></span></div></div></header>'
             '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
             '<div class="aba" id="aba-resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
             '<div class="aba" id="aba-financeiro"><div class="grid">%s%s</div></div>'
@@ -770,6 +787,47 @@ def gerar(saida=None):
 
 
 # ============================================================================ servidor
+INTERVALOS = (1, 5, 10, 30, 60)
+ULTIMA_GERACAO = [0.0]
+
+
+def ler_intervalo():
+    try:
+        with open(os.path.join(PASTA, "intervalo.json"), encoding="utf-8") as f:
+            m = int(json.load(f).get("min", 10))
+        return m if m in INTERVALOS else 10
+    except (OSError, ValueError, AttributeError):
+        return 10
+
+
+def salvar_intervalo(m):
+    os.makedirs(PASTA, exist_ok=True)
+    tmp = os.path.join(PASTA, "intervalo.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"min": m}, f)
+    os.replace(tmp, os.path.join(PASTA, "intervalo.json"))
+
+
+def gerar_agora():
+    ULTIMA_GERACAO[0] = time.time()
+    gerar()
+
+
+def atualizador_em_segundo_plano():
+    """O próprio serviço refaz a página no intervalo escolhido na tela (o cron de 10 min continua como reserva)."""
+    while True:
+        time.sleep(15)
+        try:
+            ult = os.path.getmtime(os.path.join(PASTA, ARQ_PAGINA))
+        except OSError:
+            ult = 0
+        if time.time() - max(ult, ULTIMA_GERACAO[0]) >= ler_intervalo() * 60 - 5:
+            try:
+                gerar_agora()
+            except Exception as e:
+                print(f"Atualização automática falhou: {type(e).__name__}", file=sys.stderr)
+
+
 FALHAS, TRAVA = {}, threading.Lock()
 MAX_FALHAS, BLOQUEIO_SEG = 5, 15 * 60
 
@@ -799,7 +857,7 @@ def servir():
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%s'; img-src data:; base-uri 'none'; form-action 'none'" % HASH_JS)
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%s'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'" % HASH_JS)
             if https:
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             for k2, v in extra:
@@ -842,12 +900,41 @@ def servir():
                     corpo = f.read()
             except OSError:
                 return self._resp(503, "O painel ainda não foi gerado. Aguarde alguns minutos.".encode())
+            corpo = corpo.replace(b"__MIN__", str(ler_intervalo()).encode())
             self._resp(200, corpo, "text/html; charset=utf-8")
 
         do_HEAD = do_GET
 
         def do_POST(self):
-            self._resp(405, b"Metodo nao permitido.")
+            r = self._autorizado()
+            if r is None:
+                return self._resp(429, "Muitas tentativas. Tente mais tarde.".encode())
+            if not r:
+                return self._resp(401, "Acesso restrito.".encode())
+            if self.headers.get("X-Painel") != "1":  # barra formulários de outros sites
+                return self._resp(403, b"Pedido nao aceito.")
+            rota, _, qs = self.path.partition("?")
+            if rota == "/intervalo":
+                try:
+                    m = int(urllib.parse.parse_qs(qs).get("min", [""])[0])
+                except ValueError:
+                    m = 0
+                if m not in INTERVALOS:
+                    return self._resp(400, b"Intervalo invalido.")
+                try:
+                    salvar_intervalo(m)
+                except OSError:
+                    return self._resp(500, b"Nao consegui salvar.")
+                return self._resp(200, b"ok")
+            if rota == "/atualizar":
+                if time.time() - ULTIMA_GERACAO[0] > 20:  # evita apertar em sequência
+                    try:
+                        gerar_agora()
+                    except Exception as e:
+                        print(f"Atualizar agora falhou: {type(e).__name__}", file=sys.stderr)
+                        return self._resp(500, b"Falhou.")
+                return self._resp(200, b"ok")
+            return self._resp(404, b"Nao encontrado.")
 
     class Servidor(ThreadingHTTPServer):
         daemon_threads = True
@@ -863,6 +950,7 @@ def servir():
         # handshake na thread da conexão (não no accept): um cliente parado não trava o servidor
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
     print(f"Painel no ar na porta {porta} ({'HTTPS' if https else 'HTTP, sem cadeado'}).", file=sys.stderr)
+    threading.Thread(target=atualizador_em_segundo_plano, daemon=True).start()
     srv.serve_forever()
 
 
