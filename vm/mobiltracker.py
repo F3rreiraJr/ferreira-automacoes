@@ -2,12 +2,13 @@
 """Mobiltracker (rastreamento dos veículos): só LEITURA. Chave em MOBILTRACKER_KEY (/etc/relatorio-sgp.env); nunca é impressa.
 Uso:  python3 mobiltracker.py --testar     (mostra veículos, km dos últimos 7 dias e status; sem coordenadas)"""
 import json
+import math
 import os
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import comum as c
 
@@ -55,27 +56,84 @@ def status_rastreadores():
     return api("/trackers/status")
 
 
+def rastreadores():
+    """{id: nome}. Só o relatório diário traz o nome; o id também vem do status."""
+    out = {}
+    try:
+        for t in api("/trackers/status"):
+            out[t.get("trackerId")] = str(t.get("trackerId"))
+    except (urllib.error.URLError, ValueError):
+        pass
+    fim = c.hoje()
+    r = api("/tracker-day-summary", start=(fim - timedelta(days=30)).isoformat(), end=fim.isoformat())
+    for s_ in r.get("summaries", []):
+        out[s_.get("trackerId")] = (s_.get("trackerName") or str(s_.get("trackerId"))).strip()
+    return out
+
+
+def _utc(dia, hora_local=0):
+    """Início do dia local (Fortaleza, UTC-3) em UTC ISO."""
+    d = datetime(dia.year, dia.month, dia.day, tzinfo=timezone(timedelta(hours=-3))) + timedelta(hours=hora_local)
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _dist_km(a, b):
+    r = 6371.0
+    p1, p2 = math.radians(a["latitude"]), math.radians(b["latitude"])
+    dp, dl = p2 - p1, math.radians(b["longitude"] - a["longitude"])
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def km_do_dia(tid, dia):
+    """Km rodados no dia (Fortaleza) somando as distâncias entre os pontos do histórico. Ignora saltos de GPS impossíveis."""
+    ini, fim = _utc(dia), _utc(dia + timedelta(days=1))
+    pts = api(f"/trackers/{tid}/history/{ini}/{fim}", distance=30, accuracy="high")
+    pts = [p_ for p_ in pts if isinstance(p_, dict) and p_.get("latitude") is not None]
+    total = 0.0
+    for a_, b_ in zip(pts, pts[1:]):
+        d = _dist_km(a_, b_)
+        try:
+            t1 = datetime.fromisoformat((a_.get("endTimestamp") or a_["timestamp"]).replace("Z", "+00:00"))
+            t2 = datetime.fromisoformat(b_["timestamp"].replace("Z", "+00:00"))
+            h = max((t2 - t1).total_seconds() / 3600, 1e-6)
+        except (KeyError, ValueError):
+            h = 1
+        if d / h <= 180:
+            total += d
+    return total, len(pts)
+
+
+def ultima_posicao_em(tid):
+    r = api(f"/trackers/{tid}/last-location")
+    return r.get("time")
+
+
 def testar():
     try:
-        km, atual = km_por_dia(7)
+        nomes = rastreadores()
     except urllib.error.HTTPError as e:
         sys.exit(f"A API respondeu erro {e.code} (401/403 = chave inválida ou sem permissão).")
     except (urllib.error.URLError, RuntimeError, ValueError) as e:
         sys.exit(f"Falhou: {type(e).__name__}: {e}")
-    print(f"{len(km)} rastreador(es). Relatório atualizado em: {atual}")
-    for nome, dias in sorted(km.items()):
-        print(f"- {nome}: {sum(dias.values()):.0f} km em 7 dias ({len(dias)} dia(s) com dados)")
-    try:
-        st = status_rastreadores()
-        print(f"Status recebido de {len(st)} rastreador(es).")
-        cont = {}
-        for t in st:
-            for k, v in (t.get("status") or {}).items():
-                cont[f"{k}={v}"] = cont.get(f"{k}={v}", 0) + 1
-        for k, n in sorted(cont.items()):
-            print(f"  {k}: {n}")
-    except (urllib.error.URLError, ValueError) as e:
-        print(f"Status indisponível: {type(e).__name__}")
+    print(f"{len(nomes)} rastreador(es).")
+    hoje = c.hoje()
+    agora = datetime.now(timezone.utc)
+    for tid, nome in sorted(nomes.items(), key=lambda x: x[1]):
+        linha = [f"- {nome} (id {tid}):"]
+        try:
+            t = ultima_posicao_em(tid)
+            idade = (agora - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 3600
+            linha.append(f"último sinal há {idade:.1f} h" if idade < 48 else f"último sinal há {idade / 24:.0f} dias")
+        except Exception as e:
+            linha.append(f"sem posição ({type(e).__name__})")
+        for rot, dia in (("ontem", hoje - timedelta(days=1)), ("hoje", hoje)):
+            try:
+                km, n = km_do_dia(tid, dia)
+                linha.append(f"{rot}: {km:.0f} km ({n} pontos)")
+            except Exception as e:
+                linha.append(f"{rot}: erro {type(e).__name__}")
+        print(" ".join(linha))
 
 
 if __name__ == "__main__":
