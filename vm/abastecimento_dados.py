@@ -2,6 +2,10 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-06', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 73.21, 506.04),
+    ('2026-06', 'Telecom', 'Uno branco', 'Gasolina aditivada', 1, 41.38, 283.01),
+    ('2026-06', 'Telecom', 'Uno prata', 'Gasolina aditivada', 1, 37.99, 259.82),
+    ('2026-06', 'Telecom', 'Moto', 'Gasolina aditivada', 1, 10.02, 70.03),
     ('2026-07', 'Telecom', 'Strada', 'Gasolina aditivada', 3, 43.54, 300.0),
     ('2026-07', 'Telecom', 'Siena', 'Gasolina aditivada', 1, 40.53, 279.23),
     ('2026-07', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 75.93, 527.1),
@@ -35,6 +39,7 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-06', 'Siena'): (193149, 193410, 35.2),
     ('2026-07', 'Strada'): (145644, 145745, 14.51),
     ('2026-07', 'Uno branco'): (149543, 149860, 36.29),
     ('2026-07', 'Uno prata'): (140651, 141007, 32.06),
@@ -55,6 +60,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-06', 'Telecom'): 'Junho: a pasta só tem notas de Siena, Uno branco, Uno prata e Moto (nenhuma de Strada ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-07', 'Telecom'): 'Julho: só 1 abastecimento do Siena e nenhum da Hilux nas notas da pasta. Se faltou nota, o total está menor que o real.',
     ("2026-09", "Telecom"): "Na pasta de setembro também há notas de Retro e Trator (máquinas): ficaram de fora, são da Locações. Uno branco e Hilux com uma foto de quilometragem só, sem como calcular km/l.",
     ("2026-08", "Telecom"): "Sem abastecimento de Moto na pasta de agosto. Strada: a foto de 25/08 mostra o trip e não o total, então não deu para calcular km/l. Uno prata e Hilux sem foto de quilometragem.",
