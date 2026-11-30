@@ -200,6 +200,18 @@ def enviar_whatsapp(msg):
     return False
 
 
+def pedir_feedback(dia):
+    """Depois do relatório, pergunta ao dono se estava certo. A resposta (e a frase que ele escrever) fica em
+    auditoria_feedback.jsonl na pasta do bot e é lida nas próximas auditorias para melhorar o que se procura."""
+    try:
+        comum.telegram_enviar_botoes(
+            f"A auditoria de {dia[8:10]}/{dia[5:7]} ajudou? Seu retorno melhora as próximas.",
+            [[("✅ Certa", f"fb:aud-{dia}:ok"), ("❌ Tem erro", f"fb:aud-{dia}:erro"),
+              ("➕ Faltou algo", f"fb:aud-{dia}:falta")]])
+    except Exception:
+        pass  # o feedback é opcional: nunca derruba o relatório
+
+
 # ------------------------------------------------------------------------ main
 def main():
     comum.modo_relatorio()  # relatórios agendados esperam mais quando a rede falha
@@ -226,6 +238,8 @@ def main():
         print("Envio por WhatsApp não realizado (modo --sem-envio ou variáveis ausentes).")
     elif not enviar_whatsapp(rel):
         sys.exit(1)
+    else:
+        pedir_feedback(dia)
 
 
 if __name__ == "__main__":

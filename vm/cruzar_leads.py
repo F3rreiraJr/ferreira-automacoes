@@ -174,25 +174,34 @@ def extrair_leads(conversas, atendimentos, telefones, saida):
     atend = {}
     with open(atendimentos, encoding="utf-8") as f:
         for l in f:
-            a = json.loads(l)
+            try:
+                a = json.loads(l)
+            except ValueError:
+                continue  # linha incompleta (a coleta pode estar gravando agora)
             atend[a["id"]] = a
     fones = {}
     if telefones:
         with open(telefones, encoding="utf-8") as f:
             for l in f:
-                r = json.loads(l)
+                try:
+                    r = json.loads(l)
+                except ValueError:
+                    continue
                 fones[r["id"]] = r.get("telefone", "")
     n = 0
     with open(conversas, encoding="utf-8") as f, open(saida, "w", encoding="utf-8") as out:
         w = csv.writer(out)
         w.writerow(["protocolo", "telefone", "data", "atendente", "canal"])
         for l in f:
-            b = json.loads(l)
-            ms = sorted(b["mensagens"], key=lambda x: x["id"])
+            try:
+                b = json.loads(l)
+            except ValueError:
+                continue  # linha incompleta (a coleta pode estar gravando agora)
+            ms = sorted(b.get("mensagens", []), key=lambda x: x.get("id", 0))
             cli = []
             for x in ms:
-                if x["type"] == "received" and x["origin"] == "chat":
-                    c = x["content"]
+                if x.get("type") == "received" and x.get("origin") == "chat":
+                    c = x.get("content", "")
                     cli.append((c.get("content") if isinstance(c, dict) else str(c)) or "")
             if not detectar_lead(cli):
                 continue
@@ -219,6 +228,8 @@ def cruzar(chatmix, sgp, janela_dias, c_tel=None, c_data=None, c_vend=None):
             por_fone[k].append((d, (r.get(cv) or "").strip() if cv else ""))
     for k in por_fone:
         por_fone[k].sort()
+    datas_sgp = [dd for v in por_fone.values() for dd, _ in v]
+    sgp_min = min(datas_sgp) if datas_sgp else None   # o arquivo do SGP só enxerga de sgp_min em diante
     ccm = {c: achar_col(chatmix, c) for c in ("telefone", "data", "protocolo", "canal", "vendedor")}
     cat = "atendente" if "atendente" in chatmix[0] else ccm["vendedor"]
     if not ccm["telefone"] or not ccm["data"]:
@@ -238,6 +249,12 @@ def cruzar(chatmix, sgp, janela_dias, c_tel=None, c_data=None, c_vend=None):
         vistos[k] = True
         cand = por_fone.get(k, [])
         status, extra = "NAO_ABERTO", ""
+        if sgp_min and d < sgp_min - timedelta(days=1) and not cand:
+            res.append(dict(status="FORA_PERIODO", atendente=(r.get(cat) or "SEM ATENDENTE"),
+                            protocolo=r.get(ccm["protocolo"] or "protocolo", ""), data=d.strftime("%d/%m/%Y"),
+                            canal=r.get(ccm["canal"] or "canal", ""), fone=mascara(r.get(ccm["telefone"])),
+                            extra=f"conversa anterior ao início do arquivo do SGP ({sgp_min:%d/%m/%Y})"))
+            continue
         depois = [(dd, vv) for dd, vv in cand if dd >= d - timedelta(days=1)]
         if depois:
             dd, vv = depois[0]
@@ -252,10 +269,13 @@ def cruzar(chatmix, sgp, janela_dias, c_tel=None, c_data=None, c_vend=None):
     return res
 
 
-def relatorio(res, janela):
+def relatorio(res, janela, protocolos=False):
     por = defaultdict(lambda: defaultdict(int))
+    nao = defaultdict(list)
     for r in res:
         por[r["atendente"]][r["status"]] += 1
+        if r["status"] in ("NAO_ABERTO", "TARDIO"):
+            nao[r["atendente"]].append(f"{r['protocolo']}{'*' if r['status'] == 'TARDIO' else ''}")
     L = [f"*Leads do Chatmix x SGP* (janela de {janela} dia(s) para cadastrar)", ""]
     tot = defaultdict(int)
     for at, c in sorted(por.items(), key=lambda kv: -sum(kv[1].values())):
@@ -264,7 +284,11 @@ def relatorio(res, janela):
             tot[k] += v
         ok = c.get("OK", 0) + c.get("JA_EXISTIA", 0)
         L.append(f"- {at}: {n} lead(s) | no SGP no prazo: {ok} | tardio: {c.get('TARDIO', 0)} | "
-                 f"NÃO aberto: {c.get('NAO_ABERTO', 0)}" + (f" | sem telefone: {c['SEM_TELEFONE']}" if c.get("SEM_TELEFONE") else ""))
+                 f"NÃO aberto: {c.get('NAO_ABERTO', 0)}" + (f" | sem telefone: {c['SEM_TELEFONE']}" if c.get("SEM_TELEFONE") else "")
+                 + (f" | fora do período do SGP: {c['FORA_PERIODO']}" if c.get("FORA_PERIODO") else ""))
+        if protocolos and nao.get(at):
+            L.append("    protocolos para conferir (* = aberto com atraso): " + ", ".join(nao[at][:15])
+                     + (f" e mais {len(nao[at]) - 15}" if len(nao[at]) > 15 else ""))
     n = sum(tot.values())
     L += ["", f"Total: {n} lead(s) nas conversas | NÃO abertos no SGP: {tot['NAO_ABERTO']} | abertos com atraso: {tot['TARDIO']}"]
     return "\n".join(L), por
@@ -284,6 +308,7 @@ def main():
     ap.add_argument("--col-data")
     ap.add_argument("--col-vendedor")
     ap.add_argument("--telegram", action="store_true", help="manda só o resumo por atendente ao dono")
+    ap.add_argument("--protocolos", action="store_true", help="inclui no resumo os protocolos não abertos (por atendente)")
     a = ap.parse_args()
 
     if a.extrair_conversas:
@@ -299,7 +324,7 @@ def main():
     if not sgp or not cm:
         sys.exit("Um dos arquivos está vazio.")
     res = cruzar(cm, sgp, a.janela_dias, a.col_telefone, a.col_data, a.col_vendedor)
-    txt, _ = relatorio(res, a.janela_dias)
+    txt, _ = relatorio(res, a.janela_dias, a.protocolos)
     print(txt)
     os.makedirs(a.saida, exist_ok=True)
     dia = datetime.now().strftime("%Y-%m-%d")

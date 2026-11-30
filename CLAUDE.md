@@ -16,6 +16,10 @@ em vez de mandar ele digitar comandos. Seu usuário é `agente` (sem root, sem s
   texto da OS, apenas em mensagem privada do Telegram ao dono, sob demanda. Nunca telefone/CPF, nunca em arquivos, logs, cron ou WhatsApp.
   SEGUNDA EXCEÇÃO, também em 13/11/2026: aviso_os_fechada.py mostra SÓ o nome do cliente no aviso de OS fechada (Telegram privado ao dono,
   automático via cron). O nome não vai para arquivo de estado nem para o log (o script só imprime contagens). Sem endereço, telefone ou CPF.
+- TERCEIRA EXCEÇÃO (30/11/2026, pedido do dono para cobrar quem não abre lead): o telefone do cliente pode existir SÓ nos arquivos
+  privados do cruzamento de leads (PRIVADO_telefones.jsonl da coleta, leads_chatmix.csv e a planilha de leads do SGP, em pastas só do
+  agente, modo 600/700) para casar o lead do Chatmix com o do SGP. Nunca em log, mensagem, relatório (só os 4 últimos dígitos) nem WhatsApp.
+  O dono apaga com "apagar leads" no Telegram.
 - Antes de agendar uma tarefa nova, teste com `--sem-envio` e mostre o resultado ao dono.
 
 ## Onde está tudo
@@ -81,3 +85,14 @@ Instalador dos agendamentos: `/opt/relatorio-sgp/instalar_agendamentos.sh` (prec
   serve com usuário/senha (PAINEL_SENHA no env, nunca mostrar) e bloqueio por tentativas. Sem HTTPS só escuta no IP interno (PAINEL_BIND).
   Instalador: `instalar_painel.sh` (root; opções --senha, --https CERT KEY, --status, --remover).
 - A VM tem 12 GB de RAM e 12 núcleos (antes 512 MB).
+
+## Coleta recente, leads e feedback (30/11/2026)
+- `coletar_recentes_chatmix.py` + `iniciar_coleta.sh N` (root): baixa os últimos N dias do Chatmix (retomável; 1 download por telefone; pausa
+  06:58-07:45 por causa dos relatórios das 7h). Saída em /var/lib/relatorio-sgp/coleta15: atendimentos.jsonl, conversas.jsonl (anonimizadas,
+  COM horário), PRIVADO_telefones.jsonl e PRIVADO_nomes.jsonl (nunca enviar). Avisa o dono no Telegram no início, na metade e no fim.
+- `cruzar_leads.py`: lead no Chatmix (conversa em que o cliente pede para contratar) x planilha de leads do SGP. O dono manda a planilha
+  (.xlsx/.csv) no Telegram (fica em /var/lib/relatorio-sgp/leads) e escreve "cruzar leads". Resultado por atendente + protocolos para conferir.
+- Feedback da auditoria: depois do relatório das 7h05 o bot pergunta (botões) se estava certo; respostas e frases em
+  /var/lib/relatorio-sgp/bot/auditoria_feedback.jsonl. Leia esse arquivo antes de cada auditoria e ajuste o que se procura.
+- Rede: o DNS da VM já falhou por minutos (3 servidores configurados desde 30/11). `comum.abrir()` repete chamadas quando a rede falha;
+  o Sentinela avisa se o atualizador ficar 1 h sem baixar do GitHub.

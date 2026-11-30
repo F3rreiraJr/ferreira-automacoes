@@ -212,6 +212,24 @@ def telegram_enviar(texto):
     return ok
 
 
+def telegram_enviar_botoes(texto, linhas_de_botoes):
+    """Mensagem ao dono (só ele) com botões. linhas_de_botoes = [[(rótulo, dado_do_botão), ...], ...]."""
+    token, dono = os.environ.get("TELEGRAM_TOKEN", ""), os.environ.get("TELEGRAM_USER_ID", "").strip()
+    api = os.environ.get("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/")
+    if not (token and dono):
+        return False
+    corpo = {"chat_id": dono, "text": texto,
+             "reply_markup": {"inline_keyboard": [[{"text": r, "callback_data": d} for r, d in linha]
+                                                   for linha in linhas_de_botoes]}}
+    try:
+        req = urllib.request.Request(f"{api}/bot{token}/sendMessage", data=json.dumps(corpo).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        return json.loads(abrir(req, timeout=30, leitura=False).decode("utf-8")).get("ok", False)
+    except Exception as e:  # nunca imprime a URL (tem o token)
+        print(f"Falha ao enviar no Telegram: {type(e).__name__}", file=sys.stderr)
+        return False
+
+
 # ---------------------------------------------------------------------- estado
 def pasta_estado():
     principal = os.environ.get("RELATORIO_DIR", "relatorios")

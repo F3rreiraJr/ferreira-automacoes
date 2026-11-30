@@ -41,6 +41,10 @@ DONO = os.environ.get("TELEGRAM_USER_ID", "").strip()
 DIR_APP = os.environ.get("DIR_APP", "/opt/relatorio-sgp")
 PY = sys.executable or "/usr/bin/python3"
 LIMITE_TELEGRAM = 3800  # o Telegram aceita 4096 caracteres por mensagem
+LEADS_DIR = os.environ.get("LEADS_DIR", "/var/lib/relatorio-sgp/leads")      # planilhas do SGP (só nesta VM, só o dono)
+COLETA_DIR = os.environ.get("COLETA_DIR", "/var/lib/relatorio-sgp/coleta15")  # coleta do Chatmix
+FEEDBACK_ARQ = "auditoria_feedback.jsonl"
+EXT_TABELA = (".csv", ".xlsx", ".tsv", ".txt")
 
 # nome -> (script, descrição, tempo máximo em segundos, aceita data AAAA-MM-DD, opção extra aceita)
 AGENTES = {
@@ -52,6 +56,8 @@ AGENTES = {
     "cobranca": ("cobranca.py", "inadimplência por atraso e por ciclo (só totais)", 300, False, None),
     "sentinela": ("sentinela.py", "saúde da VM, do bot e dos relatórios", 120, False, None),
     "consulta": ("consultas.py", "perguntas rápidas (recebido, OS abertas/fechadas, contratos)", 300, False, None),
+    "leads":    ("cruzar_leads.py", "leads do Chatmix que não foram abertos no SGP (mande antes a planilha do SGP aqui)",
+                 600, False, None),
 }
 APELIDOS = {
     "caixa": "caixa", "contas": "caixa", "pagar": "caixa", "pagamentos": "caixa",
@@ -61,6 +67,7 @@ APELIDOS = {
     "despacho": "despacho", "prioridade": "despacho", "prioridades": "despacho", "fila": "despacho",
     "cobranca": "cobranca", "cobrança": "cobranca", "inadimplencia": "cobranca", "inadimplência": "cobranca",
     "sentinela": "sentinela", "saude": "sentinela", "saúde": "sentinela", "sistema": "sentinela",
+    "leads": "leads", "lead": "leads", "cruzar": "leads",
 }
 AJUDA_PALAVRAS = {"ajuda", "help", "start", "agentes", "menu"}
 ocupado = threading.Lock()  # um relatório por vez (o Chatmix só aceita 2 consultas por minuto)
@@ -245,6 +252,8 @@ def texto_ajuda():
         if nome != "consulta":
             L.append(f"/{nome} - {desc}" + (f" (ou /{nome} {extra})" if extra else ""))
     L += ["", "O caixa aceita data: /caixa amanhã, /caixa dia 20, /caixa 15/12, /caixa sexta, /caixa semana",
+          "", "Leads: mande aqui a planilha de leads do SGP (.xlsx ou .csv) e depois escreva: cruzar leads. "
+          "Para apagar a planilha da VM: apagar leads.",
           "", "Também respondo perguntas, por texto ou áudio:",
           "- quanto recebemos esta semana? / hoje / mês passado",
           "- quantas OS abertas? / quantas OS fechadas ontem?",
@@ -320,8 +329,15 @@ def executar(chat, agente, args):
             responder(chat, f"Gerando: {desc}. Leva 1 a 2 minutos...")
         try:
             env = preparar_saida()
-            r = subprocess.run([PY, os.path.join(DIR_APP, script), "--sem-envio", *args],
-                               capture_output=True, text=True, timeout=limite, env=env)
+            cmd = [PY, os.path.join(DIR_APP, script), "--sem-envio", *args]
+            if agente == "leads":
+                cmd, aviso = comando_leads()
+                if not cmd:
+                    responder(chat, aviso)
+                    return
+                if nota_coleta():
+                    enviar(chat, nota_coleta())
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=limite, env=env)
         except subprocess.TimeoutExpired:
             responder(chat, f"O agente {agente} demorou mais de {limite // 60} minutos e foi interrompido.")
             return
@@ -338,6 +354,148 @@ def executar(chat, agente, args):
 
 
 # ------------------------------------------------------------------------ loop
+# ------------------------------------------------------------------ leads (planilha do SGP)
+def _linhas(arq):
+    try:
+        with open(arq, encoding="utf-8") as f:
+            return sum(1 for l in f if l.strip())
+    except OSError:
+        return 0
+
+
+def nota_coleta():
+    """Aviso quando a coleta do Chatmix ainda não terminou (o cruzamento vale só para o que já foi baixado)."""
+    total = _linhas(os.path.join(COLETA_DIR, "atendimentos.jsonl"))
+    feitos = _linhas(os.path.join(COLETA_DIR, "conversas_ok.txt")) + _linhas(os.path.join(COLETA_DIR, "falhas.txt"))
+    if total and feitos < total:
+        return (f"Atenção: a coleta do Chatmix ainda está em andamento ({feitos} de {total} atendimentos com conversa "
+                "baixada). O resultado vale só para eles; peça de novo quando a coleta terminar.")
+    return ""
+
+
+def comando_leads():
+    """Monta o comando do cruzamento de leads. Devolve (comando, None) ou (None, mensagem para o dono)."""
+    try:
+        arqs = sorted((os.path.join(LEADS_DIR, f) for f in os.listdir(LEADS_DIR) if f.startswith("sgp_leads_")),
+                      key=os.path.getmtime)
+    except OSError:
+        arqs = []
+    if not arqs:
+        return None, ("Ainda não recebi a planilha de leads do SGP. Mande o arquivo (.xlsx ou .csv) aqui no Telegram "
+                      "e depois escreva: cruzar leads.")
+    conv = os.path.join(COLETA_DIR, "conversas.jsonl")
+    if not os.path.exists(conv) or not os.path.getsize(conv):
+        return None, ("A coleta das conversas do Chatmix ainda não baixou nada. Quando começar a baixar, peça de novo. "
+                      "(Para iniciar a coleta: bash /opt/relatorio-sgp/iniciar_coleta.sh 15, como root.)")
+    return [PY, os.path.join(DIR_APP, "cruzar_leads.py"), "--sgp", arqs[-1], "--extrair-conversas", conv,
+            "--atendimentos", os.path.join(COLETA_DIR, "atendimentos.jsonl"),
+            "--telefones", os.path.join(COLETA_DIR, "PRIVADO_telefones.jsonl"),
+            "--saida-chatmix", os.path.join(LEADS_DIR, "leads_chatmix.csv"),
+            "--saida", os.path.join(LEADS_DIR, "relatorio"), "--protocolos"], None
+
+
+def baixar_arquivo(file_id, destino, limite=20_000_000):
+    caminho = tg("getFile", file_id=file_id)["result"]["file_path"]
+    with urllib.request.urlopen(f"{API}/file/bot{TOKEN}/{caminho}", timeout=120) as r:
+        dados = r.read(limite + 1)
+    if len(dados) > limite:
+        raise ValueError("arquivo grande demais")
+    with open(destino, "wb") as f:
+        f.write(dados)
+    os.chmod(destino, 0o600)
+
+
+def tratar_arquivo(chat, doc):
+    """Planilha de leads do SGP enviada pelo dono: fica só nesta VM (pasta privada) e as colunas são conferidas."""
+    nome = doc.get("file_name") or "arquivo"
+    ext = os.path.splitext(nome)[1].lower()
+    if ext == ".xls":
+        enviar(chat, "Esse formato (.xls) é antigo. Abra no Excel, use Salvar como, escolha .xlsx ou .csv e mande de novo.")
+        return
+    if ext not in EXT_TABELA:
+        enviar(chat, "Recebi o arquivo, mas só sei ler a planilha de leads do SGP em .xlsx ou .csv.")
+        return
+    if (doc.get("file_size") or 0) > 20_000_000:
+        enviar(chat, "Arquivo grande demais para o Telegram (limite de 20 MB). Exporte só o período dos últimos 45 dias.")
+        return
+    os.makedirs(LEADS_DIR, mode=0o700, exist_ok=True)
+    destino = os.path.join(LEADS_DIR, f"sgp_leads_{datetime.now(TZ):%Y%m%d_%H%M%S}{ext}")
+    try:
+        baixar_arquivo(doc["file_id"], destino)
+        if DIR_APP not in sys.path:
+            sys.path.insert(0, DIR_APP)
+        import cruzar_leads as cl
+        linhas = cl.ler_tabela(destino)
+    except Exception as e:  # nada do conteúdo vai para o log
+        print(f"Falha ao receber a planilha: {type(e).__name__}", file=sys.stderr, flush=True)
+        enviar(chat, "Não consegui ler esse arquivo. Confira se é a planilha de leads (.xlsx ou .csv) e mande de novo.")
+        return
+    if not linhas:
+        enviar(chat, "O arquivo está vazio. Confira o período e os filtros da exportação e mande de novo.")
+        return
+    ct, cd, cv = (cl.achar_col(linhas, c) for c in ("telefone", "data", "vendedor"))
+    datas = [d for d in (cl.parse_data(r.get(cd)) for r in linhas) if d] if cd else []
+    L = [f"Recebi *{nome}*: {len(linhas)} linha(s). Guardei só nesta VM (pasta privada).",
+         "Colunas reconhecidas: telefone = " + (f"'{ct}'" if ct else "NÃO ACHEI")
+         + " | data = " + (f"'{cd}'" if cd else "NÃO ACHEI") + " | vendedor = " + (f"'{cv}'" if cv else "não achei")]
+    if datas:
+        L.append(f"Período do arquivo: {min(datas):%d/%m/%Y} a {max(datas):%d/%m/%Y}.")
+    if not (ct and cd):
+        L.append("Sem telefone e data eu não consigo cruzar. As colunas do arquivo são: "
+                 + ", ".join(list(linhas[0])[:30]) + ". Diga qual coluna é o telefone e qual é a data de cadastro.")
+    else:
+        L.append("Para cruzar com as conversas do Chatmix, escreva: cruzar leads.")
+        if nota_coleta():
+            L.append(nota_coleta())
+    enviar(chat, "\n".join(L))
+
+
+def apagar_leads(chat):
+    apagados = 0
+    for f in (os.listdir(LEADS_DIR) if os.path.isdir(LEADS_DIR) else []):
+        if f.startswith("sgp_leads_") or f == "leads_chatmix.csv":
+            try:
+                os.remove(os.path.join(LEADS_DIR, f))
+                apagados += 1
+            except OSError:
+                pass
+    enviar(chat, f"Apaguei {apagados} arquivo(s) de leads desta VM (planilhas do SGP e a lista com telefones do Chatmix). "
+                 "Os relatórios por protocolo (só com os 4 últimos dígitos) continuam guardados.")
+
+
+# ------------------------------------------------------------- feedback da auditoria
+aguardando_nota = {}   # chat -> {"auditoria": id, "avaliacao": "erro"|"falta"}
+
+
+def registrar_feedback(reg):
+    pasta = preparar_saida()["RELATORIO_DIR"]
+    reg = {"quando": datetime.now(TZ).isoformat(timespec="seconds"), **reg}
+    with open(os.path.join(pasta, FEEDBACK_ARQ), "a", encoding="utf-8") as f:
+        f.write(json.dumps(reg, ensure_ascii=False) + "\n")
+
+
+def tratar_botao(cq):
+    """Resposta do dono aos botões 'Certa / Tem erro / Faltou algo' que vêm depois da auditoria diária."""
+    if not DONO or str((cq.get("from") or {}).get("id", "")) != DONO:
+        return
+    try:
+        tg("answerCallbackQuery", callback_query_id=cq["id"])
+    except Exception:
+        pass
+    m = re.fullmatch(r"fb:([\w-]{1,40}):(ok|erro|falta)", cq.get("data") or "")
+    if not m or not cq.get("message"):
+        return
+    chat, aud, aval = cq["message"]["chat"]["id"], m[1], m[2]
+    registrar_feedback({"auditoria": aud, "avaliacao": aval})
+    if aval == "ok":
+        aguardando_nota.pop(chat, None)
+        enviar(chat, "Obrigado! Registrei que a auditoria estava certa.")
+    else:
+        aguardando_nota[chat] = {"auditoria": aud, "avaliacao": aval}
+        enviar(chat, "Anotado. Em uma frase: " + ("o que está errado?" if aval == "erro" else "o que faltou?")
+                     + " (Se não quiser escrever, é só ignorar.)")
+
+
 # ------------------------------------------------------------------------ áudio
 WHISPER_PY = os.environ.get("WHISPER_PY", "/opt/whisper/bin/python")
 AMBIGUAS = {"os", "painel", "pagar", "fila", "prioridade", "prioridades", "sistema", "resumo"}  # palavras comuns na fala: só valem como PRIMEIRA palavra
@@ -438,7 +596,20 @@ def tratar(msg):
     if voz:
         threading.Thread(target=tratar_audio, args=(chat, voz), daemon=True).start()
         return
-    agente, args = interpretar(msg.get("text") or "")
+    if msg.get("document"):
+        threading.Thread(target=tratar_arquivo, args=(chat, msg["document"]), daemon=True).start()
+        return
+    texto = (msg.get("text") or "").strip()
+    if sem_acento(texto.lower()).strip("/ ") in ("apagar leads", "apagar a planilha", "apagar planilha"):
+        apagar_leads(chat)
+        return
+    agente, args = interpretar(texto)
+    if chat in aguardando_nota:  # a frase que o dono escreve depois de "Tem erro" / "Faltou algo"
+        pend = aguardando_nota.pop(chat)
+        if agente is None and texto and not texto.startswith("/"):
+            registrar_feedback({**pend, "nota": texto[:600]})
+            enviar(chat, "Registrado. Vou usar isso nas próximas auditorias.")
+            return
     if agente == "ajuda":
         enviar(chat, texto_ajuda())
     elif agente is None:
@@ -454,11 +625,13 @@ def main():
     offset = None
     while True:
         try:
-            r = tg("getUpdates", timeout=50, offset=offset, allowed_updates=["message"])
+            r = tg("getUpdates", timeout=50, offset=offset, allowed_updates=["message", "callback_query"])
             for u in r.get("result", []):
                 offset = u["update_id"] + 1
                 if u.get("message"):
                     tratar(u["message"])
+                elif u.get("callback_query"):
+                    tratar_botao(u["callback_query"])
         except urllib.error.HTTPError as e:
             print(f"Telegram respondeu erro {e.code}.", file=sys.stderr, flush=True)
             time.sleep(30 if e.code in (401, 404) else 5)
