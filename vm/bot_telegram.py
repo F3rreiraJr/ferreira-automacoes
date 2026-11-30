@@ -673,6 +673,37 @@ def tratar_audio(chat, voz):
         executar(chat, agente, args)
 
 
+def km_rastreador(chat, t):
+    """'km semana passada', 'km semana', 'km ontem', 'km hoje', 'km mes', 'km 23/11 a 29/11'."""
+    hoje = date.today()
+    m = re.findall(r"(\d{1,2})/(\d{1,2})", t)
+    if len(m) >= 2:
+        ini, fim = date(hoje.year, int(m[0][1]), int(m[0][0])), date(hoje.year, int(m[1][1]), int(m[1][0]))
+    elif len(m) == 1:
+        ini = fim = date(hoje.year, int(m[0][1]), int(m[0][0]))
+    elif "semana passada" in t or "ultima semana" in t:
+        ini = hoje - timedelta(days=hoje.weekday() + 7)
+        fim = ini + timedelta(days=6)
+    elif "semana" in t:
+        ini, fim = hoje - timedelta(days=hoje.weekday()), hoje
+    elif "ontem" in t:
+        ini = fim = hoje - timedelta(days=1)
+    elif "hoje" in t:
+        ini = fim = hoje
+    elif "mes" in t:
+        ini, fim = hoje.replace(day=1), hoje
+    else:
+        enviar(chat, "Exemplos: km semana passada, km semana, km ontem, km hoje, km mes, km 23/11 a 29/11.")
+        return
+    try:
+        r = subprocess.run([PY, os.path.join(DIR_APP, "mobiltracker.py"), "--periodo", ini.isoformat(), fim.isoformat()],
+                           capture_output=True, text=True, timeout=300, env=dict(os.environ))
+    except subprocess.TimeoutExpired:
+        enviar(chat, "A consulta de km demorou demais e foi interrompida.")
+        return
+    enviar(chat, (r.stdout.strip() or (r.stderr.strip().splitlines() or ["sem resposta"])[-1])[:3500])
+
+
 def testar_rastreador(chat):
     """Roda mobiltracker.py --testar (só leitura; só nomes de veículos e km, sem chave nem coordenadas)."""
     try:
@@ -715,6 +746,10 @@ def tratar(msg):
         return
     if sem_acento(texto.lower()).strip("/ ") in ("testar rastreador", "testar rastreamento", "testar mobiltracker", "rastreador"):
         threading.Thread(target=testar_rastreador, args=(chat,), daemon=True).start()
+        return
+    t_km = sem_acento(texto.lower()).strip("/ ")
+    if t_km.startswith("km ") and any(x in t_km for x in ("semana", "ontem", "hoje", "mes", "dia", "/")):
+        threading.Thread(target=km_rastreador, args=(chat, t_km), daemon=True).start()
         return
     if sem_acento(texto.lower()).strip("/ ") in ("feedback", "ver feedback", "feedbacks"):
         mostrar_feedback(chat)

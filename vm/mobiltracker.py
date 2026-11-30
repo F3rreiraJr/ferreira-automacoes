@@ -175,8 +175,38 @@ def testar():
         print(" ".join(linha))
 
 
+def periodo(ini, fim):
+    """Texto com os km por veículo e por dia entre duas datas (inclusive). Até 31 dias."""
+    from datetime import date
+    d0, d1 = date.fromisoformat(ini), date.fromisoformat(fim)
+    if d1 < d0 or (d1 - d0).days > 30:
+        return "Período inválido (use no máximo 31 dias)."
+    dias = [d0 + timedelta(days=i) for i in range((d1 - d0).days + 1)]
+    nomes = rastreadores()
+    ab = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+    out = [f"Km rodados de {d0.strftime('%d/%m')} a {d1.strftime('%d/%m/%Y')} (rastreador, estimativa):"]
+    geral = 0.0
+    for (conta, tid), nome in sorted(nomes.items(), key=lambda x: nome_veiculo(x[1])):
+        vals, falhou = [], False
+        for d in dias:
+            try:
+                vals.append(km_do_dia(tid, d, conta)[0])
+            except Exception:
+                vals.append(None)
+                falhou = True
+        tot = sum(v for v in vals if v is not None)
+        geral += tot
+        det = " · ".join(f"{ab[d.weekday()]} {v:.0f}" for d, v in zip(dias, vals) if v is not None) if len(dias) <= 8 else ""
+        out.append(f"- {nome_veiculo(nome)}: {tot:.0f} km" + (f" ({det})" if det else "") + (" — alguns dias sem dados" if falhou else ""))
+    out.append(f"Total da frota rastreada: {geral:.0f} km")
+    return "\n".join(out)
+
+
 if __name__ == "__main__":
-    if "--testar" in sys.argv:
+    if "--periodo" in sys.argv:
+        i = sys.argv.index("--periodo")
+        print(periodo(sys.argv[i + 1], sys.argv[i + 2]))
+    elif "--testar" in sys.argv:
         testar()
     else:
         print(__doc__)
