@@ -312,56 +312,68 @@ def coletar_saude(agora):
     return {"problemas": [t for _, t in problemas], "relatorios": rel, "memoria_pct": mem, "disco_pct": disco}
 
 
+INICIO_FROTA = datetime(2026, 1, 1).date()   # o histórico do ano começa aqui
+INICIO_KM_REAL = datetime(2026, 12, 1).date()  # a partir daqui o km do rastreador alimenta o km/l do Abastecimento
+
+
 def coletar_frota(cache, hoje, agora):
-    """Rastreadores (Mobiltracker): último sinal e km por dia (7 dias). Dias passados ficam guardados; só hoje é refeito."""
+    """Rastreadores (Mobiltracker): último sinal e km por dia desde 01/01. Dias passados ficam guardados (cache); só hoje é refeito.
+    O histórico antigo é buscado aos poucos (até 8 consultas por rodada, 10 dias cada), do mais recente para o mais antigo."""
     import mobiltracker as mt
     fr = cache.setdefault("frota_km", {})
-    inicio_real = datetime(2026, 12, 1).date()  # a partir daqui o km do rastreador alimenta o km/l do Abastecimento
-    for k in [k for k in fr if (hoje - datetime.fromisoformat(k.split("|")[2]).date()).days > 9
-              and datetime.fromisoformat(k.split("|")[2]).date() < inicio_real]:
-        fr.pop(k)
+    falhas = cache.setdefault("frota_falhas", {})
     lista = mt.rastreadores()
     nome_de = {f"{cc}|{tt}": mt.nome_veiculo(nn) for (cc, tt), nn in lista.items()}
-    veic, novas = [], 0
+    consultas = 0
+    veic, hist = [], {}
     for (conta, tid), nome in sorted(lista.items(), key=lambda x: mt.nome_veiculo(x[1])):
-        v = {"nome": mt.nome_veiculo(nome), "sinal_h": None, "dias": [], "km_ok": True}
+        n = mt.nome_veiculo(nome)
+        v = {"nome": n, "sinal_h": None, "dias": [], "km_ok": True}
         try:
             t = mt.ultima_posicao_em(tid, conta)
             v["sinal_h"] = (datetime.now(timezone.utc) - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 3600
         except Exception as e:
             print(f"Frota: sem posição de um rastreador ({type(e).__name__})", file=sys.stderr)
-        for i in range(6, -1, -1):
-            dia = hoje - timedelta(days=i)
-            chave = f"{conta}|{tid}|{dia.isoformat()}"
-            if dia != hoje and chave in fr:
-                v["dias"].append(fr[chave])
-                continue
-            if dia != hoje and novas >= 12:  # poucos pedidos por rodada; o resto entra nas próximas
-                v["dias"].append(None)
-                continue
+        pref = f"{conta}|{tid}|"
+        # hoje (sempre refeito)
+        try:
+            hist.setdefault(n, {})[hoje.isoformat()] = round(mt.km_do_dia(tid, hoje, conta)[0], 1)
+        except Exception as e:
+            v["km_ok"] = False
+            print(f"Frota: km de hoje indisponível ({type(e).__name__})", file=sys.stderr)
+        # dias que faltam, do mais recente para o mais antigo
+        faltam, d = [], hoje - timedelta(days=1)
+        while d >= INICIO_FROTA:
+            if pref + d.isoformat() not in fr and falhas.get(pref + d.isoformat(), 0) < 3:
+                faltam.append(d)
+            d -= timedelta(days=1)
+        while faltam and consultas < 8:
+            bloco = faltam[:10]
+            faltam = faltam[10:]
+            d1, d0 = bloco[0], bloco[-1]
+            consultas += 1
             try:
-                km, _n = mt.km_do_dia(tid, dia, conta)
-                novas += 0 if dia == hoje else 1
-                v["dias"].append(round(km, 1))
-                if dia != hoje:
-                    fr[chave] = round(km, 1)
+                for k_, km_ in mt.km_por_dias(tid, d0, d1, conta).items():
+                    fr[pref + k_] = km_
             except Exception as e:
-                v["dias"].append(None)
                 v["km_ok"] = False
-                print(f"Frota: km indisponível ({type(e).__name__})", file=sys.stderr)
+                for dd in bloco:
+                    falhas[pref + dd.isoformat()] = falhas.get(pref + dd.isoformat(), 0) + 1
+                print(f"Frota: histórico indisponível ({type(e).__name__})", file=sys.stderr)
+        for k_, km_ in fr.items():
+            if k_.startswith(pref):
+                hist.setdefault(n, {})[k_[len(pref):]] = km_
+        for i in range(6, -1, -1):
+            v["dias"].append(hist.get(n, {}).get((hoje - timedelta(days=i)).isoformat()))
         veic.append(v)
     meses = {}
-    for k, km in fr.items():
-        conta_tid, _, dia_ = k.rpartition("|")
-        if dia_ >= inicio_real.isoformat() and conta_tid in nome_de and dia_ != hoje.isoformat():
-            m_ = meses.setdefault(dia_[:7], {})
-            m_[nome_de[conta_tid]] = m_.get(nome_de[conta_tid], 0) + km
-    if hoje >= inicio_real:  # hoje ainda não foi guardado (o dia não acabou)
-        for v in veic:
-            if v["dias"] and v["dias"][-1] is not None:
-                m_ = meses.setdefault(hoje.isoformat()[:7], {})
-                m_[v["nome"]] = m_.get(v["nome"], 0) + v["dias"][-1]
-    return {"veiculos": veic, "datas": [(hoje - timedelta(days=i)).isoformat() for i in range(6, -1, -1)], "meses": meses}
+    for n, dias in hist.items():
+        for k_, km_ in dias.items():
+            if k_ >= INICIO_KM_REAL.isoformat():
+                m_ = meses.setdefault(k_[:7], {})
+                m_[n] = m_.get(n, 0) + km_
+    return {"veiculos": veic, "datas": [(hoje - timedelta(days=i)).isoformat() for i in range(6, -1, -1)], "meses": meses,
+            "hist": hist, "hoje": hoje.isoformat(), "carregando": consultas >= 8}
 
 
 def coletar_tudo():
@@ -477,7 +489,7 @@ nav a{padding:9px 18px;font-size:14px;cursor:pointer}
 .aba,.mes{scroll-margin-top:64px}
 nav a.on,.wrap:not(:has(.aba:target)):not(:has(.mes:target)) nav a[href="#resumo"],
 .wrap:has(#financeiro:target) nav a[href="#financeiro"],.wrap:has(#operacao:target) nav a[href="#operacao"],
-.wrap:has(#atendimento:target) nav a[href="#atendimento"],.wrap:has(#frota:target) nav a[href="#frota"],.wrap:has(#sistema:target) nav a[href="#sistema"],
+.wrap:has(#atendimento:target) nav a[href="#atendimento"],.wrap:has(#frota:target) nav a[href="#frota"],.wrap:has(#frota .mes:target) nav a[href="#frota"],.wrap:has(#sistema:target) nav a[href="#sistema"],
 .wrap:has(#abastecimento:target) nav a[href="#abastecimento"],.wrap:has(#abastecimento .mes:target) nav a[href="#abastecimento"]
 {background:var(--accent);border-color:var(--accent);color:#fff}
 .aba>.grupo:first-child{margin-top:14px}
@@ -684,6 +696,130 @@ import base64 as _b64, hashlib as _hl
 HASH_JS = _b64.b64encode(_hl.sha256(JS.encode("utf-8")).digest()).decode()
 
 
+MESES_FROTA = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+DIA_SEM = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+
+
+def _km(v, casas=0):
+    return "-" if v is None else ("%." + str(casas) + "f") % v
+
+
+def _pill_sinal(h):
+    if h is None:
+        return "-"
+    if h < 0.5:
+        return '<span class="pill ok">agora</span>'
+    return '<span class="pill %s">há %s</span>' % ("att" if h < 24 else "bad", ("%.1f h" % h) if h < 48 else ("%d dias" % round(h / 24)))
+
+
+def frota_html(fr):
+    """Aba Frota: Dia, Semana, Mês (um painel por mês) e Ano. Tudo em CSS (links #f-...), sem script."""
+    from datetime import date as _date
+    hist, hoje = fr["hist"], _date.fromisoformat(fr["hoje"])
+    veics = fr["veiculos"]
+    nomes = [v["nome"] for v in veics]
+    sinal = {v["nome"]: v["sinal_h"] for v in veics}
+
+    def km(n, d):
+        return hist.get(n, {}).get(d.isoformat())
+
+    def soma(n, d0, d1):
+        ks = [x for x in (km(n, d0 + timedelta(days=i)) for i in range((d1 - d0).days + 1)) if x is not None]
+        return (sum(ks) if ks else None), len(ks)
+
+    def total(d0, d1):
+        return sum((soma(n, d0, d1)[0] or 0) for n in nomes)
+
+    def painel(ident, titulo, dica, corpo, padrao=False):
+        return ('<div class="mes%s" id="%s"><section class="card wide"><h2>%s</h2><p class="dica">%s</p>%s</section></div>'
+                % (" padrao" if padrao else "", ident, esc(titulo), esc(dica), corpo))
+
+    def stats(*itens):
+        return '<div class="stats">%s</div>' % "".join('<div><b>%s</b><span>%s</span></div>' % (esc(a), esc(b)) for a, b in itens)
+
+    ontem = hoje - timedelta(days=1)
+    painéis = ""
+    # ---- Dia
+    trs = ""
+    for n in nomes:
+        h_, o_ = km(n, hoje), km(n, ontem)
+        dif = "" if h_ is None or o_ is None else "%+.0f" % (h_ - o_)
+        trs += '<tr><td><b>%s</b></td><td>%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr>' % (
+            esc(n), _pill_sinal(sinal.get(n)), _km(h_), _km(o_), esc(dif or "-"))
+    barras_d = barras([{"nome": n, "km": km(n, hoje) or 0} for n in nomes], "km", lambda i: "%.0f km" % i["km"])
+    painéis += painel("f-dia", "Hoje, %s" % hoje.strftime("%d/%m/%Y"), "Quilômetros rodados hoje (até agora) e comparação com ontem.",
+                      stats(("%.0f km" % total(hoje, hoje), "Rodados hoje"), ("%.0f km" % total(ontem, ontem), "Ontem (dia todo)"), (str(len(nomes)), "Veículos rastreados"))
+                      + "<h3>Km hoje por veículo</h3>" + barras_d
+                      + '<h3>Detalhe</h3><div class="tw"><table><tr><th>Veículo</th><th>Último sinal</th><th class="n">Hoje</th><th class="n">Ontem</th><th class="n">Diferença</th></tr>%s</table></div>' % trs)
+    # ---- Semana (últimos 7 dias)
+    d7 = hoje - timedelta(days=6)
+    cab = "".join('<th class="n">%s</th>' % esc("%s %02d" % (DIA_SEM[(d7 + timedelta(days=i)).weekday()], (d7 + timedelta(days=i)).day)) for i in range(7))
+    trs = ""
+    for n in nomes:
+        cels = "".join('<td class="n">%s</td>' % _km(km(n, d7 + timedelta(days=i))) for i in range(7))
+        t_, _c = soma(n, d7, hoje)
+        trs += '<tr><td><b>%s</b></td><td>%s</td>%s<td class="n"><b>%s</b></td></tr>' % (esc(n), _pill_sinal(sinal.get(n)), cels, ("%.0f km" % t_) if t_ is not None else "-")
+    ant = total(d7 - timedelta(days=7), d7 - timedelta(days=1))
+    t7 = total(d7, hoje)
+    barras_s = barras([{"nome": n, "km": soma(n, d7, hoje)[0] or 0} for n in nomes], "km", lambda i: "%.0f km" % i["km"])
+    painéis += painel("f-semana", "Últimos 7 dias", "De %s até hoje." % d7.strftime("%d/%m"),
+                      stats(("%.0f km" % t7, "Rodados em 7 dias"), ("%.0f km" % (t7 / 7), "Média por dia"), ("%.0f km" % ant, "7 dias anteriores"))
+                      + "<h3>Km por veículo</h3>" + barras_s
+                      + '<h3>Km por dia</h3><div class="tw"><table><tr><th>Veículo</th><th>Último sinal</th>%s<th class="n">Total</th></tr>%s</table></div>' % (cab, trs), True)
+    # ---- Meses
+    meses = []
+    d = _date(INICIO_FROTA.year, INICIO_FROTA.month, 1)
+    while d <= hoje:
+        meses.append(d)
+        d = _date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    meses = [m for m in meses if any(hist.get(n, {}).get(k) is not None for n in nomes for k in hist.get(n, {}) if k.startswith(m.strftime("%Y-%m")))] or meses[-1:]
+    pills_mes = '<div class="subtabs mpills">%s</div>' % "".join('<a href="#f-m-%s">%s</a>' % (m.strftime("%Y-%m"), MESES_FROTA[m.month - 1][:3]) for m in meses)
+    for m in meses:
+        fim = min(hoje, _date(m.year + (m.month == 12), m.month % 12 + 1, 1) - timedelta(days=1))
+        dias = [m + timedelta(days=i) for i in range((fim - m).days + 1)]
+        cab = "".join('<th class="n">%s</th>' % esc(n) for n in nomes)
+        trs = ""
+        for dd in dias:
+            vals = [km(n, dd) for n in nomes]
+            ks = [x for x in vals if x is not None]
+            trs += '<tr><td>%s</td>%s<td class="n"><b>%s</b></td></tr>' % (
+                esc("%s %02d/%02d" % (DIA_SEM[dd.weekday()], dd.day, dd.month)), "".join('<td class="n">%s</td>' % _km(x) for x in vals), ("%.0f" % sum(ks)) if ks else "-")
+        tots = [soma(n, m, fim) for n in nomes]
+        trs += '<tr class="mut"><td><b>Total</b></td>%s<td class="n"><b>%.0f</b></td></tr>' % ("".join('<td class="n"><b>%s</b></td>' % _km(t[0]) for t in tots), sum(t[0] or 0 for t in tots))
+        carreg = max((t[1] for t in tots), default=0)
+        aviso = '<p class="mut">Histórico ainda sendo carregado: %d de %d dias (completa sozinho nas próximas atualizações).</p>' % (carreg, len(dias)) if carreg < len(dias) else ""
+        tm = total(m, fim)
+        painéis += painel("f-m-" + m.strftime("%Y-%m"), "%s de %d" % (MESES_FROTA[m.month - 1], m.year), "Km por dia e por veículo.",
+                          pills_mes + stats(("%.0f km" % tm, "Rodados no mês"), ("%.0f km" % (tm / max(carreg, 1)), "Média por dia"), ("%d de %d" % (carreg, len(dias)), "Dias com dados"))
+                          + "<h3>Km por veículo</h3>" + barras([{"nome": n, "km": t[0] or 0} for n, t in zip(nomes, tots)], "km", lambda i: "%.0f km" % i["km"])
+                          + '<h3>Dia a dia</h3><div class="tw"><table><tr><th>Dia</th>%s<th class="n">Total</th></tr>%s</table></div>' % (cab, trs) + aviso)
+    # ---- Ano
+    cab = "".join('<th class="n">%s</th>' % esc(n) for n in nomes)
+    trs = ""
+    for m in meses:
+        fim = min(hoje, _date(m.year + (m.month == 12), m.month % 12 + 1, 1) - timedelta(days=1))
+        tots = [soma(n, m, fim) for n in nomes]
+        trs += '<tr><td>%s</td>%s<td class="n"><b>%.0f</b></td></tr>' % (esc(MESES_FROTA[m.month - 1]), "".join('<td class="n">%s</td>' % _km(t[0]) for t in tots), sum(t[0] or 0 for t in tots))
+    ano0 = _date(hoje.year, 1, 1)
+    tots = [soma(n, ano0, hoje) for n in nomes]
+    trs += '<tr class="mut"><td><b>Total %d</b></td>%s<td class="n"><b>%.0f</b></td></tr>' % (hoje.year, "".join('<td class="n"><b>%s</b></td>' % _km(t[0]) for t in tots), sum(t[0] or 0 for t in tots))
+    painéis += painel("f-ano", "Ano de %d" % hoje.year, "Km por mês e por veículo (rastreador).",
+                      stats(("%.0f km" % total(ano0, hoje), "Rodados no ano"), (str(len(meses)), "Meses com dados"))
+                      + "<h3>Km por veículo no ano</h3>" + barras([{"nome": n, "km": t[0] or 0} for n, t in zip(nomes, tots)], "km", lambda i: "%.0f km" % i["km"])
+                      + '<h3>Mês a mês</h3><div class="tw"><table><tr><th>Mês</th>%s<th class="n">Total</th></tr>%s</table></div>' % (cab, trs)
+                      + ('<p class="mut">O histórico do ano ainda está sendo carregado; os totais crescem nas próximas atualizações.</p>' if fr.get("carregando") else ""))
+    atual = meses[-1].strftime("%Y-%m")
+    per = ('<div class="subtabs per"><a href="#f-dia">Dia</a><a href="#f-semana" class="padrao">Semana</a>'
+           '<a href="#f-m-%s" class="mesbtn">Mês</a><a href="#f-ano">Ano</a></div>' % atual)
+    css = ("<style>#frota:has(#f-dia:target) .per a[href=\"#f-dia\"],#frota:has(#f-ano:target) .per a[href=\"#f-ano\"],"
+           "#frota:has(.mes[id^=\"f-m-\"]:target) .per a.mesbtn,#frota:not(:has(.mes:target)) .per a.padrao,"
+           + ",".join('#frota:has(#f-m-%s:target) .mpills a[href="#f-m-%s"]' % (m.strftime("%Y-%m"), m.strftime("%Y-%m")) for m in meses)
+           + "{background:var(--accent);border-color:var(--accent);color:#fff}</style>")
+    nota = ('<p class="mut" style="margin-top:4px">Km calculado pelo histórico de posições do rastreador (estimativa). Hilux, Astra e Gerador não aparecem '
+            'porque não estão nesta conta/não têm rastreador.</p>')
+    return css + per + painéis + nota
+
+
 def render(d):
     ct, osd, inad, ctr, fila, cm, sd = (d.get(k) for k in ("contas", "os", "inad", "contratos", "fila", "chatmix", "saude"))
     if sd is None:
@@ -792,32 +928,12 @@ def render(d):
     # ---------------------------------------------------------------- frota
     fr = d.get("frota")
     tem_frota = "frota" in d
-    corpo = ""
     if fr:
-        datas = fr["datas"]
-        ab_ = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
-        cab = "".join('<th class="n">%s</th>' % esc(ab_[(datetime.fromisoformat(x).weekday() + 1) % 7] + " " + x[8:10]) for x in datas)
-        trs, tot_hoje, tot_7 = "", 0.0, 0.0
-        for v in fr["veiculos"]:
-            h = v["sinal_h"]
-            sinal = "-" if h is None else ('<span class="pill ok">agora</span>' if h < 0.5 else '<span class="pill %s">há %s</span>' % ("att" if h < 24 else "bad", ("%.1f h" % h) if h < 48 else ("%d dias" % round(h / 24))))
-            cels = "".join('<td class="n">%s</td>' % ("-" if k is None else ("%.0f" % k)) for k in v["dias"])
-            ks = [k for k in v["dias"] if k is not None]
-            tot_7 += sum(ks)
-            if v["dias"] and v["dias"][-1] is not None:
-                tot_hoje += v["dias"][-1]
-            trs += '<tr><td><b>%s</b></td><td>%s</td>%s<td class="n"><b>%s</b></td></tr>' % (esc(v["nome"]), sinal, cels, ("%.0f km" % sum(ks)) if ks else "-")
-        barras_f = barras([{"nome": v["nome"], "km": sum(k for k in v["dias"] if k is not None)} for v in fr["veiculos"]], "km",
-                          lambda i: "%.0f km" % i["km"])
-        corpo = ('<div class="stats"><div><b>%.0f km</b><span>Rodados hoje (até agora)</span></div><div><b>%.0f km</b><span>Rodados em 7 dias</span></div>'
-                 '<div><b>%d</b><span>Veículos rastreados</span></div></div>'
-                 '<h3>Km por veículo em 7 dias</h3>%s'
-                 '<h3>Km por dia</h3><div class="tw"><table><tr><th>Veículo</th><th>Último sinal</th>%s<th class="n">Total</th></tr>%s</table></div>'
-                 '<p class="mut">Km calculado pelo histórico de posições do rastreador (estimativa; o odômetro do painel do carro pode diferir um pouco). '
-                 'Hilux, Astra e Gerador não aparecem porque não estão nesta conta/não têm rastreador.</p>'
-                 % (tot_hoje, tot_7, len(fr["veiculos"]), barras_f, cab, trs))
-    c_frota = cartao("Frota (rastreadores)", "Último sinal e quilômetros rodados por veículo, direto do rastreamento.", corpo, fr, True) if tem_frota else ""
-    aba_frota = ('<div class="aba" id="frota"><div class="grid">%s</div></div>' % c_frota) if tem_frota else ""
+        aba_frota = '<div class="aba" id="frota">%s</div>' % frota_html(fr)
+    elif tem_frota:
+        aba_frota = '<div class="aba" id="frota"><div class="grid">%s</div></div>' % cartao("Frota (rastreadores)", "", "", None, True)
+    else:
+        aba_frota = ""
 
     # ---------------------------------------------------------------- sistema
     corpo = ""

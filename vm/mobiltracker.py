@@ -100,13 +100,14 @@ def _utc(dia, hora_local=0, formato=None):
     return d.astimezone(timezone.utc).strftime(formato or FORMATOS_DATA[_formato_ok[0]])
 
 
-def _historico(tid, dia, conta):
-    """Consulta o histórico do dia; se o formato da data for recusado, tenta os outros e guarda o que funcionou."""
+def _historico(tid, dia, conta, dia_fim=None):
+    """Histórico de posições de [dia, dia_fim) (dia_fim padrão: dia seguinte). Se o formato da data for recusado, tenta os outros."""
     ultimo = None
+    dia_fim = dia_fim or dia + timedelta(days=1)
     for i in [_formato_ok[0]] + [k for k in range(len(FORMATOS_DATA)) if k != _formato_ok[0]]:
         f = FORMATOS_DATA[i]
         try:
-            pts = api(f"/trackers/{tid}/history/{_utc(dia, formato=f)}/{_utc(dia + timedelta(days=1), formato=f)}", conta,
+            pts = api(f"/trackers/{tid}/history/{_utc(dia, formato=f)}/{_utc(dia_fim, formato=f)}", conta,
                       distance=30, accuracy="high")
             _formato_ok[0] = i
             return pts
@@ -123,9 +124,8 @@ def _dist_km(a, b):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def km_do_dia(tid, dia, conta=1):
-    """Km rodados no dia (Fortaleza) somando as distâncias entre os pontos do histórico. Ignora saltos de GPS impossíveis."""
-    pts = _historico(tid, dia, conta)
+def _soma_km(pts, por_dia=None):
+    """Soma km entre pontos; ignora saltos de GPS impossíveis. Se por_dia (dict) for dado, soma por dia local (Fortaleza)."""
     pts = [p_ for p_ in pts if isinstance(p_, dict) and p_.get("latitude") is not None]
     total = 0.0
     for a_, b_ in zip(pts, pts[1:]):
@@ -135,10 +135,30 @@ def km_do_dia(tid, dia, conta=1):
             t2 = datetime.fromisoformat(b_["timestamp"].replace("Z", "+00:00"))
             h = max((t2 - t1).total_seconds() / 3600, 1e-6)
         except (KeyError, ValueError):
-            h = 1
+            h, t2 = 1, None
         if d / h <= 180:
             total += d
+            if por_dia is not None and t2 is not None:
+                k = t2.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
+                por_dia[k] = por_dia.get(k, 0.0) + d
     return total, len(pts)
+
+
+def km_por_dias(tid, d0, d1, conta=1):
+    """{'AAAA-MM-DD': km} de d0 a d1 (inclusive) com UMA consulta (dias sem movimento = 0)."""
+    pts = _historico(tid, d0, conta, d1 + timedelta(days=1))
+    por = {}
+    _soma_km(pts, por)
+    out, d = {}, d0
+    while d <= d1:
+        out[d.isoformat()] = round(por.get(d.isoformat(), 0.0), 1)
+        d += timedelta(days=1)
+    return out
+
+
+def km_do_dia(tid, dia, conta=1):
+    """Km rodados no dia (Fortaleza) somando as distâncias entre os pontos do histórico. Ignora saltos de GPS impossíveis."""
+    return _soma_km(_historico(tid, dia, conta))
 
 
 def ultima_posicao_em(tid, conta=1):
