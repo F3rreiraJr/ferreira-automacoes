@@ -673,6 +673,17 @@ def tratar_audio(chat, voz):
         executar(chat, agente, args)
 
 
+def testar_rastreador(chat):
+    """Roda mobiltracker.py --testar (só leitura; só nomes de veículos e km, sem chave nem coordenadas)."""
+    try:
+        r = subprocess.run([PY, os.path.join(DIR_APP, "mobiltracker.py"), "--testar"], capture_output=True, text=True, timeout=180, env=dict(os.environ))
+    except subprocess.TimeoutExpired:
+        enviar(chat, "O teste do rastreador demorou demais e foi interrompido.")
+        return
+    saida = (r.stdout + ("\n" + r.stderr if r.returncode else "")).strip()
+    enviar(chat, "Teste do rastreador:\n" + (saida[:3500] or "sem resposta"))
+
+
 def tratar(msg):
     chat = msg["chat"]["id"]
     quem = str((msg.get("from") or {}).get("id", ""))
@@ -701,6 +712,9 @@ def tratar(msg):
         return
     if sem_acento(texto.lower()).strip("/ ") in ("apagar leads", "apagar a planilha", "apagar planilha"):
         apagar_leads(chat)
+        return
+    if sem_acento(texto.lower()).strip("/ ") in ("testar rastreador", "testar rastreamento", "testar mobiltracker", "rastreador"):
+        threading.Thread(target=testar_rastreador, args=(chat,), daemon=True).start()
         return
     if sem_acento(texto.lower()).strip("/ ") in ("feedback", "ver feedback", "feedbacks"):
         mostrar_feedback(chat)

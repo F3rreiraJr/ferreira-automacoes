@@ -14,8 +14,23 @@ import comum as c
 BASE = os.environ.get("MOBILTRACKER_URL", "https://api.mobiltracker.com.br").rstrip("/")
 
 
+def _chave():
+    """MOBILTRACKER_KEY do ambiente; se o serviço começou antes da chave existir, lê direto do arquivo de configuração."""
+    v = os.environ.get("MOBILTRACKER_KEY", "").strip()
+    if v:
+        return v
+    try:
+        with open("/etc/relatorio-sgp.env", encoding="utf-8") as f:
+            for linha in f:
+                if linha.startswith("MOBILTRACKER_KEY="):
+                    return linha.split("=", 1)[1].strip().strip("\"'")
+    except OSError:
+        pass
+    return ""
+
+
 def api(caminho, **params):
-    chave = os.environ.get("MOBILTRACKER_KEY", "").strip()
+    chave = _chave()
     if not chave:
         raise RuntimeError("MOBILTRACKER_KEY não está definida em /etc/relatorio-sgp.env")
     url = BASE + caminho + (("?" + urllib.parse.urlencode(params)) if params else "")
