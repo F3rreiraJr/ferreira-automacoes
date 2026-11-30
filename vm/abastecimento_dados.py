@@ -2,6 +2,12 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-09', 'Telecom', 'Hilux', 'Diesel S10', 2, 134.27, 1010.01),
+    ('2026-09', 'Telecom', 'Strada', 'Gasolina aditivada', 5, 143.99, 950.0),
+    ('2026-09', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 76.91, 512.07),
+    ('2026-09', 'Telecom', 'Uno prata', 'Gasolina aditivada', 2, 72.82, 479.08),
+    ('2026-09', 'Telecom', 'Uno branco', 'Gasolina aditivada', 1, 37.86, 251.01),
+    ('2026-09', 'Telecom', 'Moto', 'Gasolina aditivada', 1, 9.57, 64.0),
     ('2026-08', 'Telecom', 'Strada', 'Gasolina aditivada', 5, 126.39, 850.04),
     ('2026-08', 'Telecom', 'Siena', 'Gasolina aditivada', 3, 113.35, 764.09),
     ('2026-08', 'Telecom', 'Uno branco', 'Gasolina aditivada', 4, 131.34, 876.04),
@@ -24,6 +30,9 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ("2026-09", "Strada"): (146665, 147229, 113.38),
+    ("2026-09", "Siena"): (194854, 195129, 36.33),
+    ("2026-09", "Uno prata"): (142028, 142408, 35.90),
     ("2026-08", "Siena"): (194021, 194553, 72.90),
     ("2026-08", "Uno branco"): (150112, 150777, 91.63),
     ("2026-10", "Strada"): (147416, 147718, 54.71),
@@ -38,6 +47,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ("2026-09", "Telecom"): "Na pasta de setembro também há notas de Retro e Trator (máquinas): ficaram de fora, são da Locações. Uno branco e Hilux com uma foto de quilometragem só, sem como calcular km/l.",
     ("2026-08", "Telecom"): "Sem abastecimento de Moto na pasta de agosto. Strada: a foto de 25/08 mostra o trip e não o total, então não deu para calcular km/l. Uno prata e Hilux sem foto de quilometragem.",
     ("2026-10", "Telecom"): "Notas da pasta somam R$ 2.893,69; o Pix pago ao posto em 31/10 foi R$ 3.398,71 (diferença de R$ 505,02: pode faltar nota na pasta).",
     ("2026-11", "Telecom"): "Mês em andamento (notas até 30/11). ATENÇÃO Strada: 4 abastecimentos de R$ 200 (32 L cada) e só 159 km rodados entre 09/11 e 30/11 (cerca de 1,7 km/l). Vale conferir.",
