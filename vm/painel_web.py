@@ -350,7 +350,7 @@ CSS = """
 --infobg:#172a40;--bar:#5b9be0;--barbg:#20303d;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0d1319;--card:#151f28;--fg:#e5edf2;--muted:#8fa2b0;--line:#243442;--accent:#6aa3e6;--accent2:#172a40;
 --good:#4cc38a;--warn:#e3a840;--crit:#ff8a80;--goodbg:#10301f;--warnbg:#3a2a0b;--critbg:#3d1714;--infobg:#172a40;--bar:#5b9be0;--barbg:#20303d;color-scheme:dark}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
+*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
@@ -412,14 +412,22 @@ footer{margin-top:28px;color:var(--muted);font-size:12px;text-align:center}
 
 nav{gap:8px}
 nav a{padding:9px 18px;font-size:14px;cursor:pointer}
-nav a.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.js .aba[hidden]{display:none}
+.aba{display:none}
+.aba:target,.aba:has(.mes:target){display:block}
+.wrap:not(:has(.aba:target)):not(:has(.mes:target)) #resumo{display:block}
+.aba,.mes{scroll-margin-top:64px}
+nav a.on,.wrap:not(:has(.aba:target)):not(:has(.mes:target)) nav a[href="#resumo"],
+.wrap:has(#financeiro:target) nav a[href="#financeiro"],.wrap:has(#operacao:target) nav a[href="#operacao"],
+.wrap:has(#atendimento:target) nav a[href="#atendimento"],.wrap:has(#sistema:target) nav a[href="#sistema"],
+.wrap:has(#abastecimento:target) nav a[href="#abastecimento"],.wrap:has(#abastecimento .mes:target) nav a[href="#abastecimento"]
+{background:var(--accent);border-color:var(--accent);color:#fff}
 .aba>.grupo:first-child{margin-top:14px}
 .subtabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
-.subtabs button{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
-.subtabs button:hover,.subtabs button:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
-.subtabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.js .mes[hidden]{display:none}
+.subtabs a{text-decoration:none;font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
+.subtabs a:hover,.subtabs a:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.subtabs a.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.mes{display:none}
+.mes:target,.aba:not(:has(.mes:target)) .mes.padrao{display:block}
 .mes{margin-bottom:12px}
 .vtot{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin:8px 0 4px}
 .vtot div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
@@ -558,7 +566,7 @@ def aba_abastecimento():
     paineis = ('<div class="mes" id="mes-ano"><section class="card wide"><h2>Visão de %s</h2>'
                '<p class="dica">Resumo de todos os meses. Escolha um mês nos botões acima para ver o detalhe.</p>%s</section></div>'
                % (esc(ano), visao))
-    botoes = ['<button type="button" data-mes="ano">Visão geral</button>']
+    botoes = ['<a href="#mes-ano">Visão geral</a>']; destaque = ["#abastecimento:has(#mes-ano:target) .subtabs a[href=\"#mes-ano\"]"]
 
     for i, m in enumerate(meses):
         tl = sorted((l for l in linhas_t if l[0] == m), key=lambda l: -l[6])
@@ -582,10 +590,13 @@ def aba_abastecimento():
                  '<h3>Detalhe por veículo</h3><div class="tw"><table><tr><th>Veículo</th><th>Combustível</th><th class="n">Vezes</th><th class="n">Litros</th>'
                  '<th class="n">Valor</th><th class="n">R$/litro</th><th class="n">Km rodados</th><th class="n">Km/l (estim.)</th></tr>%s</table></div>%s'
                  % (esc(brl(tot_r)), delta, ("%.0f" % tot_l), tot_n, barras_m, trs, obs))
-        paineis += ('<div class="mes" id="mes-%s"><section class="card wide"><h2>%s de %s</h2><p class="dica">Combustível por veículo, lido das notas e fotos do Drive (posição em %s).</p>%s</section></div>'
-                    % (m, esc(MESES_PT[int(m[5:]) - 1].capitalize()), m[:4], esc(ab.ATUALIZADO), corpo))
-        botoes.append('<button type="button" data-mes="%s">%s</button>' % (m, MESES_CURTO[int(m[5:]) - 1]))
-    return '<div class="subtabs">%s</div>%s' % ("".join(botoes), paineis)
+        paineis += ('<div class="mes%s" id="mes-%s"><section class="card wide"><h2>%s de %s</h2><p class="dica">Combustível por veículo, lido das notas e fotos do Drive (posição em %s).</p>%s</section></div>'
+                    % (" padrao" if m == meses[-1] else "", m, esc(MESES_PT[int(m[5:]) - 1].capitalize()), m[:4], esc(ab.ATUALIZADO), corpo))
+        botoes.append('<a href="#mes-%s"%s>%s</a>' % (m, ' class="padrao"' if m == meses[-1] else "", MESES_CURTO[int(m[5:]) - 1]))
+        destaque.append('#abastecimento:has(#mes-%s:target) .subtabs a[href="#mes-%s"]' % (m, m))
+    destaque.append('#abastecimento:not(:has(.mes:target)) .subtabs a.padrao')
+    css = "<style>%s{background:var(--accent);border-color:var(--accent);color:#fff}</style>" % ",".join(destaque)
+    return css + '<div class="subtabs">%s</div>%s' % ("".join(botoes), paineis)
 
 
 JS = """
@@ -593,26 +604,6 @@ JS = """
 var d=document.documentElement;d.className+=' js';
 function g(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function s(k,v){try{localStorage.setItem(k,v)}catch(e){}}
-function aba(id){
-  var as=document.querySelectorAll('.aba'),ok=false;
-  as.forEach(function(a){if(a.id==='aba-'+id)ok=true});
-  if(!ok)id='resumo';
-  as.forEach(function(a){a.hidden=a.id!=='aba-'+id});
-  document.querySelectorAll('nav a').forEach(function(l){l.classList.toggle('on',l.getAttribute('href')==='#'+id)});
-  s('aba',id);return id;
-}
-function mes(id){
-  var ps=document.querySelectorAll('.mes');if(!ps.length)return;
-  var ok=false;ps.forEach(function(p){if(p.id==='mes-'+id)ok=true});
-  if(!ok){var bs=document.querySelectorAll('.subtabs button');id=bs.length?bs[bs.length-1].getAttribute('data-mes'):'ano'}
-  ps.forEach(function(p){p.hidden=p.id!=='mes-'+id});
-  document.querySelectorAll('.subtabs button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-mes')===id)});
-  s('mes',id);
-}
-function ir(){var h=location.hash.slice(1);var id=aba(h||g('aba')||'resumo');if(h&&h!==id)history.replaceState(null,'','#'+id);window.scrollTo(0,0)}
-window.addEventListener('hashchange',ir);
-document.querySelectorAll('.subtabs button').forEach(function(b){b.addEventListener('click',function(){mes(b.getAttribute('data-mes'))})});
-mes(g('mes')||'');ir();
 var min=parseInt(document.body.getAttribute('data-min'),10);if(!(min>0))min=10;
 var sel=document.getElementById('intv'),bt=document.getElementById('agora'),msg=document.getElementById('msgctl');
 if(sel)sel.value=String(min);
@@ -754,12 +745,12 @@ def render(d):
             '<style>%s</style></head><body data-min="__MIN__"><div class="wrap">'
             '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s</div></div></div><div class="dir">%s<div class="ctl"><label>Atualizar a cada <select id="intv"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label><button type="button" id="agora">Atualizar agora</button><span id="msgctl"></span></div></div></header>'
             '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
-            '<div class="aba" id="aba-resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
-            '<div class="aba" id="aba-financeiro"><div class="grid">%s%s</div></div>'
-            '<div class="aba" id="aba-operacao"><div class="grid">%s%s</div></div>'
-            '<div class="aba" id="aba-atendimento"><div class="grid">%s</div></div>'
-            '<div class="aba" id="aba-abastecimento">%s</div>'
-            '<div class="aba" id="aba-sistema"><div class="grid">%s</div></div>'
+            '<div class="aba" id="resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
+            '<div class="aba" id="financeiro"><div class="grid">%s%s</div></div>'
+            '<div class="aba" id="operacao"><div class="grid">%s%s</div></div>'
+            '<div class="aba" id="atendimento"><div class="grid">%s</div></div>'
+            '<div class="aba" id="abastecimento">%s</div>'
+            '<div class="aba" id="sistema"><div class="grid">%s</div></div>'
             '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div><script>%s</script></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
                aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_abastecimento(), c_saude, JS))
