@@ -607,6 +607,10 @@ mes(g('mes')||'');ir();
 """
 
 
+import base64 as _b64, hashlib as _hl
+HASH_JS = _b64.b64encode(_hl.sha256(JS.encode("utf-8")).digest()).decode()
+
+
 def render(d):
     ct, osd, inad, ctr, fila, cm, sd = (d.get(k) for k in ("contas", "os", "inad", "contratos", "fila", "chatmix", "saude"))
     if sd is None:
@@ -795,7 +799,7 @@ def servir():
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%s'; img-src data:; base-uri 'none'; form-action 'none'" % HASH_JS)
             if https:
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             for k2, v in extra:
