@@ -315,9 +315,12 @@ def coletar_frota(cache, hoje, agora):
     """Rastreadores (Mobiltracker): último sinal e km por dia (7 dias). Dias passados ficam guardados; só hoje é refeito."""
     import mobiltracker as mt
     fr = cache.setdefault("frota_km", {})
-    for k in [k for k in fr if (hoje - datetime.fromisoformat(k.split("|")[2]).date()).days > 9]:
+    inicio_real = datetime(2026, 12, 1).date()  # a partir daqui o km do rastreador alimenta o km/l do Abastecimento
+    for k in [k for k in fr if (hoje - datetime.fromisoformat(k.split("|")[2]).date()).days > 9
+              and datetime.fromisoformat(k.split("|")[2]).date() < inicio_real]:
         fr.pop(k)
     lista = mt.rastreadores()
+    nome_de = {f"{cc}|{tt}": mt.nome_veiculo(nn) for (cc, tt), nn in lista.items()}
     veic, novas = [], 0
     for (conta, tid), nome in sorted(lista.items(), key=lambda x: mt.nome_veiculo(x[1])):
         v = {"nome": mt.nome_veiculo(nome), "sinal_h": None, "dias": [], "km_ok": True}
@@ -346,7 +349,18 @@ def coletar_frota(cache, hoje, agora):
                 v["km_ok"] = False
                 print(f"Frota: km indisponível ({type(e).__name__})", file=sys.stderr)
         veic.append(v)
-    return {"veiculos": veic, "datas": [(hoje - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]}
+    meses = {}
+    for k, km in fr.items():
+        conta_tid, _, dia_ = k.rpartition("|")
+        if dia_ >= inicio_real.isoformat() and conta_tid in nome_de and dia_ != hoje.isoformat():
+            m_ = meses.setdefault(dia_[:7], {})
+            m_[nome_de[conta_tid]] = m_.get(nome_de[conta_tid], 0) + km
+    if hoje >= inicio_real:  # hoje ainda não foi guardado (o dia não acabou)
+        for v in veic:
+            if v["dias"] and v["dias"][-1] is not None:
+                m_ = meses.setdefault(hoje.isoformat()[:7], {})
+                m_[v["nome"]] = m_.get(v["nome"], 0) + v["dias"][-1]
+    return {"veiculos": veic, "datas": [(hoje - timedelta(days=i)).isoformat() for i in range(6, -1, -1)], "meses": meses}
 
 
 def coletar_tudo():
@@ -566,7 +580,9 @@ def atencoes(d):
 MESES_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
 
-def _km_cols(ab, mes, veic):
+def _km_cols(ab, mes, veic, real=None, litros=0):
+    if real is not None and litros:
+        return '<td class="n">%d km <small class="mut">(rastreador)</small></td><td class="n">%s</td></tr>' % (round(real), ("%.1f" % (real / litros)).replace(".", ","))
     k = getattr(ab, "KM", {}).get((mes, veic))
     if not k:
         return '<td class="n">-</td><td class="n">-</td></tr>'
@@ -581,7 +597,7 @@ def _num(v, casas=1):
     return (("%." + str(casas) + "f") % v).replace(".", ",")
 
 
-def aba_abastecimento():
+def aba_abastecimento(frota_mes=None):
     """Aba Abastecimento (só Telecom): visão do ano + um painel por mês, escolhido nos botões."""
     try:
         import abastecimento_dados as ab
@@ -622,10 +638,12 @@ def aba_abastecimento():
         trs = ""
         for l in tl:
             trs += ('<tr><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td>'
-                    % (esc(l[2]), esc(l[3]), l[4], _num(l[5]), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")) + _km_cols(ab, m, l[2]))
+                    % (esc(l[2]), esc(l[3]), l[4], _num(l[5]), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")) + _km_cols(ab, m, l[2], (frota_mes or {}).get(m, {}).get(l[2]), l[5]))
         trs += ('<tr class="mut"><td colspan="2"><b>Total</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td><td></td><td></td></tr>'
                 % (tot_n, _num(tot_l), esc(brl(tot_r))))
         obs = "".join('<p class="mut">%s</p>' % esc(o) for (mm, e), o in ab.OBS.items() if mm == m and e == "Telecom")
+        if (frota_mes or {}).get(m):
+            obs += '<p class="mut">Km do rastreador (Mobiltracker). Km/l = km rodados no mês ÷ litros abastecidos no mês: é aproximado, porque o tanque pode começar e terminar o mês com níveis diferentes.</p>'
         barras_m = barras([{"nome": l[2], "total": l[6]} for l in tl], "total",
                           lambda x: "%s (%d%%)" % (brl(x["total"]), round(100 * x["total"] / tot_r) if tot_r else 0))
         corpo = ('<div class="stats"><div><b>%s</b><span>Total do mês</span>%s</div><div><b>%s L</b><span>Litros</span></div>'
@@ -827,7 +845,7 @@ def render(d):
             '<div class="aba" id="sistema"><div class="grid">%s</div></div>'
             '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div><script>%s</script></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
-               '<a href="#frota">Frota</a>' if tem_frota else "", aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_frota, aba_abastecimento(), c_saude, JS))
+               '<a href="#frota">Frota</a>' if tem_frota else "", aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_frota, aba_abastecimento((d.get("frota") or {}).get("meses")), c_saude, JS))
 
 
 def gerar(saida=None):
