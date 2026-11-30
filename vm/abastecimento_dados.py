@@ -2,6 +2,12 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-03', 'Telecom', 'Hilux', 'Diesel S10', 1, 66.67, 472.03),
+    ('2026-03', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 71.88, 457.05),
+    ('2026-03', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 74.76, 475.08),
+    ('2026-03', 'Telecom', 'Uno prata', 'Gasolina aditivada', 1, 39.96, 266.53),
+    ('2026-03', 'Telecom', 'Moto', 'Gasolina aditivada', 2, 22.19, 144.06),
+    ('2026-03', 'Telecom', 'Gerador', 'Diesel S500', 1, 21.85, 130.02),
     ('2026-04', 'Telecom', 'Siena', 'Gasolina aditivada', 3, 112.86, 749.07),
     ('2026-04', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 78.98, 516.11),
     ('2026-04', 'Telecom', 'Moto', 'Gasolina aditivada', 2, 22.77, 150.02),
@@ -47,6 +53,7 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-03', 'Uno branco'): (146838, 147135, 37.94),
     ('2026-04', 'Siena'): (191491, 192144, 72.4),
     ('2026-04', 'Uno branco'): (147438, 147822, 39.55),
     ('2026-05', 'Strada'): (143975, 144504, 54.93),
@@ -74,6 +81,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-03', 'Telecom'): 'Março: nenhuma nota da Strada. O Gerador (diesel, nota de 03/03) estava na pasta da Telecom e foi incluído. A Siena só tem foto do velocímetro de um dia, então não deu para calcular o km/l dela.',
     ('2026-04', 'Telecom'): 'Abril: a pasta só tem notas de Siena, Uno branco e Moto (nenhuma de Strada, Uno prata ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-05', 'Telecom'): 'Maio: nenhuma nota da Hilux na pasta. A nota do Uno branco de 27/05 estava com nome de junho (27.06), mas a data da nota é 27/05, então entrou em maio.',
     ('2026-06', 'Telecom'): 'Junho: a pasta só tem notas de Siena, Uno branco, Uno prata e Moto (nenhuma de Strada ou Hilux). Se faltou nota, o total está menor que o real.',
