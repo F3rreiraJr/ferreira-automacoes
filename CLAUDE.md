@@ -19,7 +19,10 @@ em vez de mandar ele digitar comandos. Seu usuário é `agente` (sem root, sem s
 - TERCEIRA EXCEÇÃO (30/11/2026, pedido do dono para cobrar quem não abre lead): o telefone do cliente pode existir SÓ nos arquivos
   privados do cruzamento de leads (PRIVADO_telefones.jsonl da coleta, leads_chatmix.csv e a planilha de leads do SGP, em pastas só do
   agente, modo 600/700) para casar o lead do Chatmix com o do SGP. Nunca em log, mensagem, relatório (só os 4 últimos dígitos) nem WhatsApp.
-  O dono apaga com "apagar leads" no Telegram.
+  Como a tela Pré-cadastro do SGP não tem telefone, vale o mesmo para o NOME do cliente: PRIVADO_nomes.jsonl, a coluna nome de
+  leads_chatmix.csv e as tabelas do SGP coladas/enviadas no Telegram (sgp_leads_*) ficam só nessa pasta privada; o cruzamento é por
+  nome + data. Nome nunca em log, mensagem, relatório nem WhatsApp (o relatório mostra só protocolo, atendente e 4 últimos dígitos).
+  O dono apaga tudo com "apagar leads" no Telegram.
 - Antes de agendar uma tarefa nova, teste com `--sem-envio` e mostre o resultado ao dono.
 
 ## Onde está tudo
@@ -91,7 +94,8 @@ Instalador dos agendamentos: `/opt/relatorio-sgp/instalar_agendamentos.sh` (prec
   06:58-07:45 por causa dos relatórios das 7h). Saída em /var/lib/relatorio-sgp/coleta15: atendimentos.jsonl, conversas.jsonl (anonimizadas,
   COM horário), PRIVADO_telefones.jsonl e PRIVADO_nomes.jsonl (nunca enviar). Avisa o dono no Telegram no início, na metade e no fim.
 - `cruzar_leads.py`: lead no Chatmix (conversa em que o cliente pede para contratar) x planilha de leads do SGP. O dono manda a planilha
-  (.xlsx/.csv) no Telegram (fica em /var/lib/relatorio-sgp/leads) e escreve "cruzar leads". Resultado por atendente + protocolos para conferir.
+  (.xlsx/.csv) no Telegram OU cola a tabela da tela Pré-cadastro (só nome, data e status; sem telefone: cruza por nome + data, menos
+  preciso; casou só por 1 nome = "provável") e escreve "cruzar leads". Os arquivos ficam em /var/lib/relatorio-sgp/leads. Resultado por atendente + protocolos para conferir.
 - Feedback da auditoria: depois do relatório das 7h05 o bot pergunta (botões) se estava certo; respostas e frases em
   /var/lib/relatorio-sgp/bot/auditoria_feedback.jsonl. Leia esse arquivo antes de cada auditoria e ajuste o que se procura.
 - Rede: o DNS da VM já falhou por minutos (3 servidores configurados desde 30/11). `comum.abrir()` repete chamadas quando a rede falha;

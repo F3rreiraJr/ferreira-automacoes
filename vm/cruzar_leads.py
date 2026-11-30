@@ -14,8 +14,12 @@ PASSO 1 - lista de leads do Chatmix (uma destas formas):
         --telefones telefones.jsonl   (linhas {"id": 123, "telefone": "8399..."}; fica só no servidor)
      O script procura conversas em que o CLIENTE pede para contratar / colocar internet / ver planos
      (veja detectar_lead) e grava a lista em --saida-chatmix.
-PASSO 2 - lista de leads do SGP: exportação do SGP em CSV ou XLSX (--sgp ARQUIVO). As colunas são reconhecidas pelo nome
-  (telefone/celular/whatsapp, data de cadastro, vendedor/usuário). Se o nome for outro, use --col-telefone, --col-data, --col-vendedor.
+PASSO 2 - lista de leads do SGP (--sgp ARQUIVO [ARQUIVO ...]):
+  a) COM telefone: exportação em CSV/XLSX; colunas reconhecidas pelo nome (telefone/celular/whatsapp, data de cadastro,
+     vendedor/usuário). Se o nome for outro, use --col-telefone, --col-data, --col-vendedor.
+  b) SEM telefone (tela "Pré-cadastro" do SGP: só nome, data e status): a tabela copiada e colada num .txt/.csv/.xlsx.
+     O cruzamento é por NOME + data de cadastro (menos preciso: apelido do WhatsApp diferente do nome do SGP aparece como
+     não aberto). Precisa de --nomes (PRIVADO_nomes.jsonl da coleta) ao extrair as conversas.
 
 Uso:
   python3 cruzar_leads.py --sgp leads_sgp.xlsx --chatmix leads_chatmix.csv [--janela-dias 3] [--saida DIR] [--telegram]
@@ -170,7 +174,7 @@ def detectar_lead(textos_cliente):
     return False
 
 
-def extrair_leads(conversas, atendimentos, telefones, saida):
+def extrair_leads(conversas, atendimentos, telefones, saida, nomes=None):
     atend = {}
     with open(atendimentos, encoding="utf-8") as f:
         for l in f:
@@ -188,10 +192,22 @@ def extrair_leads(conversas, atendimentos, telefones, saida):
                 except ValueError:
                     continue
                 fones[r["id"]] = r.get("telefone", "")
+    palavras = {}
+    if nomes and os.path.exists(nomes):
+        with open(nomes, encoding="utf-8") as f:
+            for l in f:
+                try:
+                    r = json.loads(l)
+                    palavras[r["id"]] = " ".join(r.get("n", []))
+                except (ValueError, KeyError):
+                    continue
     n = 0
+    with open(saida, "w", encoding="utf-8") as _novo:   # o arquivo tem telefone/nome: só o agente lê
+        pass
+    os.chmod(saida, 0o600)
     with open(conversas, encoding="utf-8") as f, open(saida, "w", encoding="utf-8") as out:
         w = csv.writer(out)
-        w.writerow(["protocolo", "telefone", "data", "atendente", "canal"])
+        w.writerow(["protocolo", "telefone", "data", "atendente", "canal", "nome"])
         for l in f:
             try:
                 b = json.loads(l)
@@ -207,9 +223,200 @@ def extrair_leads(conversas, atendimentos, telefones, saida):
                 continue
             a = atend.get(b["id"], {})
             w.writerow([b.get("protocol") or b["id"], fones.get(b["id"], ""), a.get("created_at", ""),
-                        a.get("atendente") or "SEM ATENDENTE", a.get("canal", "")])
+                        a.get("atendente") or "SEM ATENDENTE", a.get("canal", ""), palavras.get(b["id"], "")])
             n += 1
     return n
+
+
+# ------------------------------------------------------------------ lista do SGP: com telefone ou só com nome e data
+_DATA_BR = re.compile(r"(\d{2}/\d{2}/\d{4})(?:\s+\d{2}:\d{2}(?::\d{2})?)?")
+_SO_DATA = re.compile(r"\s*\d{2}/\d{2}/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\s*")
+
+
+def _linhas_brutas(caminho):
+    """Linhas da tabela como listas de células, sem supor cabeçalho (xlsx, csv ou texto colado)."""
+    low = caminho.lower()
+    if low.endswith(".xlsx"):
+        saida = []
+        for cel in ler_xlsx(caminho):
+            nova = []
+            for c in cel:
+                s = str(c).strip()
+                if re.fullmatch(r"\d{5}(\.\d+)?", s):          # data serial do Excel -> dd/mm/aaaa
+                    s = parse_data(s).strftime("%d/%m/%Y")
+                nova.append(s)
+            saida.append(nova)
+        return saida
+    with open(caminho, "rb") as f:
+        bruto = f.read()
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("latin-1")
+    saida = []
+    for l in texto.splitlines():
+        if not l.strip():
+            continue
+        sep = "\t" if "\t" in l else (";" if ";" in l else None)
+        saida.append([c.strip() for c in l.split(sep)] if sep else [l.strip()])
+    return saida
+
+
+def _linhas_nome_data(caminho):
+    """Cada linha com uma data dd/mm/aaaa vira {nome, data, status}; cabeçalhos e rodapés da tela são ignorados.
+    Também entende a tabela colada com uma célula por linha (nome, data, status, nome, data, status...)."""
+    brutas = _linhas_brutas(caminho)
+    res = []
+    for i, cel in enumerate(brutas):
+        linha = " \t ".join(str(c) for c in cel)
+        m = _DATA_BR.search(linha)
+        if not m:
+            continue
+        nome = re.sub(r"\s+", " ", linha[:m.start()].replace("\t", " ")).strip(" -|;,")
+        status = re.sub(r"\s+", " ", linha[m.end():].replace("\t", " ")).strip(" -|;,")
+        if not nome and _SO_DATA.fullmatch(linha) and i > 0:   # célula por linha: nome na linha de cima
+            nome = " ".join(str(c) for c in brutas[i - 1]).strip()
+            seg = " ".join(str(c) for c in brutas[i + 1]).strip() if i + 1 < len(brutas) else ""
+            prox_data = i + 2 < len(brutas) and _DATA_BR.search(" ".join(str(c) for c in brutas[i + 2]))
+            if seg and not _DATA_BR.search(seg) and not prox_data:
+                status = seg
+        if re.search(r"[A-Za-zÀ-ÿ]{2,}", nome) and not _DATA_BR.search(nome):
+            res.append({"nome": nome, "data": m.group(1), "status": status})
+    return res
+
+
+def _parece_telefone(tab, col):
+    """Mais da metade das linhas tem 8+ dígitos na coluna: é telefone de verdade (e não um nome com 'tel' dentro)."""
+    ok = sum(1 for r in tab if len(re.sub(r"\D", "", str(r.get(col) or ""))) >= 8)
+    return ok * 2 > len(tab)
+
+
+def ler_lista_sgp(caminhos, c_tel=None, c_data=None, c_vend=None):
+    """Lê um ou mais arquivos do SGP. Devolve (modo, linhas): 'telefone' (linhas com as colunas originais) ou
+    'nome' (linhas {nome, data, status}), ou (None, []). Linhas repetidas (mesma página colada duas vezes) saem."""
+    if isinstance(caminhos, str):
+        caminhos = [caminhos]
+    tel_linhas, nome_linhas = [], []
+    for c in caminhos:
+        tab = []
+        try:
+            tab = ler_tabela(c)
+        except Exception:
+            pass
+        ct = achar_col(tab, "telefone", c_tel) if tab else None
+        if tab and ct and achar_col(tab, "data", c_data) and _parece_telefone(tab, ct):
+            tel_linhas += tab
+        else:
+            nome_linhas += _linhas_nome_data(c)
+    if tel_linhas and nome_linhas:
+        sys.exit("Os arquivos do SGP misturam formatos (uns com telefone, outros só com nome). Use só um formato.")
+    if tel_linhas:
+        return "telefone", tel_linhas
+    vistos, unicas = set(), []
+    for r in nome_linhas:
+        k = (r["nome"].lower(), r["data"])
+        if k not in vistos:
+            vistos.add(k)
+            unicas.append(r)
+    return ("nome" if unicas else None), unicas
+
+
+def resumo_lista_sgp(caminhos):
+    """Para o bot confirmar o que recebeu SEM mostrar dado pessoal: modo, quantidade, período e status."""
+    modo, linhas = ler_lista_sgp(caminhos)
+    info = {"modo": modo, "n": len(linhas), "ini": None, "fim": None, "status": {}, "colunas": {}}
+    if not linhas:
+        return info
+    if modo == "telefone":
+        for campo in ("telefone", "data", "vendedor"):
+            info["colunas"][campo] = achar_col(linhas, campo)
+        datas = [parse_data(r.get(info["colunas"]["data"])) for r in linhas]
+    else:
+        datas = [parse_data(r["data"]) for r in linhas]
+        for r in linhas:
+            k = r["status"] or "(sem status)"
+            info["status"][k] = info["status"].get(k, 0) + 1
+    datas = [d for d in datas if d]
+    if datas:
+        info["ini"], info["fim"] = min(datas), max(datas)
+    return info
+
+
+_FRACOS = {"silva", "santos", "souza", "oliveira", "lima", "pereira", "costa", "ferreira", "rodrigues", "almeida",
+           "nascimento", "alves", "carvalho", "gomes", "martins", "araujo", "ribeiro", "barbosa", "dos", "das", "del",
+           "filho", "junior", "neto", "sobrinho", "cliente", "casa", "net"}
+
+
+def _tokens_nome(s):
+    import unicodedata
+    s = "".join(c for c in unicodedata.normalize("NFD", str(s or "").lower()) if unicodedata.category(c) != "Mn")
+    return [x for x in re.findall(r"[a-z]+", s) if len(x) >= 3]
+
+
+def _casa_nome(tok_cm, tok_sgp):
+    """None = não é a mesma pessoa; 'forte' = 2+ palavras em comum (com ao menos um nome próprio);
+    'fraco' = só UMA palavra em comum (pode ser outra pessoa com o mesmo nome)."""
+    comuns = set(tok_cm) & set(tok_sgp)
+    proprios = comuns - _FRACOS
+    if not proprios:
+        return None
+    return "forte" if len(comuns) >= 2 else "fraco"
+
+
+def cruzar_por_nome(chatmix, sgp, janela_dias):
+    """Cruzamento sem telefone: nome em comum + data de cadastro no SGP depois da conversa. Menos preciso."""
+    sgp_tok = [(_tokens_nome(r["nome"]), parse_data(r["data"]), r.get("status", "")) for r in sgp]
+    sgp_tok = [x for x in sgp_tok if x[0] and x[1]]
+    sgp_min = min((x[1] for x in sgp_tok), default=None)
+    if not chatmix or "nome" not in chatmix[0]:
+        sys.exit("A lista de leads do Chatmix precisa da coluna nome (use --nomes PRIVADO_nomes.jsonl ao extrair as conversas).")
+    ccm = {c: achar_col(chatmix, c) for c in ("telefone", "data", "protocolo", "canal")}
+    if not ccm["data"]:
+        sys.exit("O arquivo de leads do Chatmix precisa da coluna data.")
+    cat = "atendente" if "atendente" in chatmix[0] else None
+    vistos, res = set(), []
+    for r in sorted(chatmix, key=lambda x: str(x.get(ccm["data"]))):
+        d = parse_data(r.get(ccm["data"]))
+        tok = _tokens_nome(r.get("nome"))
+        tel = r.get(ccm["telefone"]) if ccm["telefone"] else ""
+        base = dict(atendente=(r.get(cat) or "SEM ATENDENTE") if cat else "SEM ATENDENTE",
+                    protocolo=r.get(ccm["protocolo"] or "protocolo", ""), canal=r.get(ccm["canal"] or "canal", ""),
+                    fone=mascara(tel) if tel else "")
+        if not d or not tok:
+            res.append(dict(base, status="SEM_NOME", data=str(r.get(ccm["data"]))[:10],
+                            extra="sem nome (ou sem data) na conversa; não dá para cruzar"))
+            continue
+        pessoa = chave_telefone(tel) or " ".join(sorted(tok))
+        if pessoa in vistos:   # mesma pessoa em várias conversas: vale a 1ª
+            continue
+        vistos.add(pessoa)
+        cand = []
+        for ts, dd, st in sgp_tok:
+            nivel = _casa_nome(tok, ts)
+            if nivel:
+                cand.append((dd, st, nivel))
+        cand.sort(key=lambda x: x[0])
+        depois = [c for c in cand if (c[0].date() - d.date()).days >= -1 and (c[0].date() - d.date()).days <= 30]
+        forte_antes = [c for c in cand if c[2] == "forte" and (c[0].date() - d.date()).days < -1]
+        dados = dict(base, data=d.strftime("%d/%m/%Y"))
+        if sgp_min and d < sgp_min - timedelta(days=1) and not cand:
+            res.append(dict(dados, status="FORA_PERIODO",
+                            extra=f"conversa anterior ao início da lista do SGP ({sgp_min:%d/%m/%Y})"))
+        elif depois:
+            fortes = [c for c in depois if c[2] == "forte"]
+            dd, st, nivel = (fortes or depois)[0]
+            dif = max(0, (dd.date() - d.date()).days)
+            if nivel == "fraco":
+                res.append(dict(dados, status="PROVAVEL",
+                                extra=f"só 1 nome em comum, cadastro {dif} dia(s) depois (SGP: {st or 'sem status'}); confira"))
+            else:
+                res.append(dict(dados, status="OK" if dif <= janela_dias else "TARDIO",
+                                extra=f"por nome, {dif} dia(s) depois (SGP: {st or 'sem status'})"))
+        elif forte_antes:
+            res.append(dict(dados, status="JA_EXISTIA", extra=f"nome já cadastrado em {forte_antes[-1][0]:%d/%m/%Y}"))
+        else:
+            res.append(dict(dados, status="NAO_ABERTO", extra="nenhum nome parecido no SGP depois da conversa"))
+    return res
 
 
 # ---------------------------------------------------------------------------------------------------- cruzamento
@@ -269,14 +476,17 @@ def cruzar(chatmix, sgp, janela_dias, c_tel=None, c_data=None, c_vend=None):
     return res
 
 
-def relatorio(res, janela, protocolos=False):
+def relatorio(res, janela, protocolos=False, modo="telefone"):
     por = defaultdict(lambda: defaultdict(int))
     nao = defaultdict(list)
     for r in res:
         por[r["atendente"]][r["status"]] += 1
         if r["status"] in ("NAO_ABERTO", "TARDIO"):
             nao[r["atendente"]].append(f"{r['protocolo']}{'*' if r['status'] == 'TARDIO' else ''}")
-    L = [f"*Leads do Chatmix x SGP* (janela de {janela} dia(s) para cadastrar)", ""]
+    L = [f"*Leads do Chatmix x SGP* (janela de {janela} dia(s) para cadastrar)"]
+    if modo == "nome":
+        L.append("Cruzamento por NOME + data (a lista do SGP não tem telefone): confira cada protocolo antes de cobrar.")
+    L.append("")
     tot = defaultdict(int)
     for at, c in sorted(por.items(), key=lambda kv: -sum(kv[1].values())):
         n = sum(c.values())
@@ -285,6 +495,8 @@ def relatorio(res, janela, protocolos=False):
         ok = c.get("OK", 0) + c.get("JA_EXISTIA", 0)
         L.append(f"- {at}: {n} lead(s) | no SGP no prazo: {ok} | tardio: {c.get('TARDIO', 0)} | "
                  f"NÃO aberto: {c.get('NAO_ABERTO', 0)}" + (f" | sem telefone: {c['SEM_TELEFONE']}" if c.get("SEM_TELEFONE") else "")
+                 + (f" | sem nome no Chatmix: {c['SEM_NOME']}" if c.get("SEM_NOME") else "")
+                 + (f" | provável (só 1 nome igual): {c['PROVAVEL']}" if c.get("PROVAVEL") else "")
                  + (f" | fora do período do SGP: {c['FORA_PERIODO']}" if c.get("FORA_PERIODO") else ""))
         if protocolos and nao.get(at):
             L.append("    protocolos para conferir (* = aberto com atraso): " + ", ".join(nao[at][:15])
@@ -296,7 +508,8 @@ def relatorio(res, janela, protocolos=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sgp")
+    ap.add_argument("--sgp", nargs="+", help="um ou mais arquivos do SGP (com telefone, ou só nome + data)")
+    ap.add_argument("--nomes", help="PRIVADO_nomes.jsonl da coleta (cruzar por nome quando o SGP não tem telefone)")
     ap.add_argument("--chatmix")
     ap.add_argument("--extrair-conversas")
     ap.add_argument("--atendimentos")
@@ -314,17 +527,21 @@ def main():
     if a.extrair_conversas:
         if not a.atendimentos:
             sys.exit("--extrair-conversas precisa de --atendimentos")
-        n = extrair_leads(a.extrair_conversas, a.atendimentos, a.telefones, a.saida_chatmix)
+        n = extrair_leads(a.extrair_conversas, a.atendimentos, a.telefones, a.saida_chatmix, a.nomes)
         print(f"{n} conversa(s) com intenção de compra gravadas em {a.saida_chatmix}")
         if not a.chatmix:
             a.chatmix = a.saida_chatmix
     if not (a.sgp and a.chatmix):
         sys.exit("Faltou --sgp e/ou --chatmix (ou --extrair-conversas).")
-    sgp, cm = ler_tabela(a.sgp), ler_tabela(a.chatmix)
+    modo, sgp = ler_lista_sgp(a.sgp, a.col_telefone, a.col_data, a.col_vendedor)
+    cm = ler_tabela(a.chatmix)
     if not sgp or not cm:
-        sys.exit("Um dos arquivos está vazio.")
-    res = cruzar(cm, sgp, a.janela_dias, a.col_telefone, a.col_data, a.col_vendedor)
-    txt, _ = relatorio(res, a.janela_dias, a.protocolos)
+        sys.exit("Um dos arquivos está vazio (ou a lista do SGP não tem telefone nem nome com data dd/mm/aaaa).")
+    if modo == "nome":
+        res = cruzar_por_nome(cm, sgp, a.janela_dias)
+    else:
+        res = cruzar(cm, sgp, a.janela_dias, a.col_telefone, a.col_data, a.col_vendedor)
+    txt, _ = relatorio(res, a.janela_dias, a.protocolos, modo)
     print(txt)
     os.makedirs(a.saida, exist_ok=True)
     dia = datetime.now().strftime("%Y-%m-%d")

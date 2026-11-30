@@ -252,8 +252,8 @@ def texto_ajuda():
         if nome != "consulta":
             L.append(f"/{nome} - {desc}" + (f" (ou /{nome} {extra})" if extra else ""))
     L += ["", "O caixa aceita data: /caixa amanhã, /caixa dia 20, /caixa 15/12, /caixa sexta, /caixa semana",
-          "", "Leads: mande aqui a planilha de leads do SGP (.xlsx ou .csv) e depois escreva: cruzar leads. "
-          "Para apagar a planilha da VM: apagar leads.",
+          "", "Leads: mande aqui a planilha de leads do SGP (.xlsx ou .csv) OU copie a tabela da tela Pré-cadastro do SGP e cole numa "
+          "mensagem (uma página por vez), e depois escreva: cruzar leads. Para apagar tudo da VM: apagar leads.",
           "", "Feedback da auditoria: toque nos botões que vêm depois do relatório das 7h05. Para rever o que você respondeu: feedback.",
           "", "Também respondo perguntas, por texto ou áudio:",
           "- quanto recebemos esta semana? / hoje / mês passado",
@@ -374,21 +374,89 @@ def nota_coleta():
     return ""
 
 
-def comando_leads():
-    """Monta o comando do cruzamento de leads. Devolve (comando, None) ou (None, mensagem para o dono)."""
+def _arquivos_sgp():
     try:
-        arqs = sorted((os.path.join(LEADS_DIR, f) for f in os.listdir(LEADS_DIR) if f.startswith("sgp_leads_")),
+        return sorted((os.path.join(LEADS_DIR, f) for f in os.listdir(LEADS_DIR) if f.startswith("sgp_leads_")),
                       key=os.path.getmtime)
     except OSError:
-        arqs = []
+        return []
+
+
+def _importar_cl():
+    if DIR_APP not in sys.path:
+        sys.path.insert(0, DIR_APP)
+    import cruzar_leads as cl
+    return cl
+
+
+def texto_lista_sgp(titulo, cl):
+    """Resposta ao dono depois de receber uma lista do SGP: modo, quantidade e período (nunca nomes nem telefones)."""
+    try:
+        info = cl.resumo_lista_sgp(_arquivos_sgp())
+    except SystemExit as e:   # arquivos com formatos diferentes
+        return f"{titulo}\n{e}\nEscreva 'apagar leads' e mande de novo, só em um formato."
+    per = f"{info['ini']:%d/%m/%Y} a {info['fim']:%d/%m/%Y}" if info["ini"] else "sem datas legíveis"
+    if info["modo"] == "nome":
+        st = ", ".join(f"{k}: {v}" for k, v in sorted(info["status"].items(), key=lambda kv: -kv[1]))
+        L = [titulo,
+             f"Total guardado: {info['n']} cadastro(s) (sem contar repetidos), de {per}.",
+             f"Situação: {st}." if st else "",
+             "Esta lista não tem telefone, então o cruzamento vai ser por NOME e data (menos preciso).",
+             "Confira se o total bate com o que o SGP mostra. Se a tela tem mais páginas, clique em Seguinte, copie e cole "
+             "de novo (pode colar quantas vezes quiser; repetidos são ignorados).",
+             "Quando terminar, escreva: cruzar leads."]
+    else:
+        c = info["colunas"]
+        L = [titulo,
+             f"Total: {info['n']} linha(s), de {per}.",
+             "Colunas reconhecidas: telefone = " + (f"'{c.get('telefone')}'" if c.get("telefone") else "NÃO ACHEI")
+             + " | data = " + (f"'{c.get('data')}'" if c.get("data") else "NÃO ACHEI")
+             + " | vendedor = " + (f"'{c.get('vendedor')}'" if c.get("vendedor") else "não achei"),
+             "Para cruzar com as conversas do Chatmix, escreva: cruzar leads."]
+    n = nota_coleta()
+    if n:
+        L.append(n)
+    return "\n".join(x for x in L if x)
+
+
+def eh_tabela_colada(texto, cl):
+    """Mensagem de texto que parece a tabela copiada do SGP: 3 ou mais datas dd/mm/aaaa."""
+    return not texto.startswith("/") and len(cl._DATA_BR.findall(texto)) >= 3
+
+
+def tratar_texto_colado(chat, texto, cl):
+    os.makedirs(LEADS_DIR, mode=0o700, exist_ok=True)
+    destino = os.path.join(LEADS_DIR, f"sgp_leads_colado_{datetime.now(TZ):%Y%m%d_%H%M%S_%f}.txt")
+    with open(destino, "w", encoding="utf-8") as f:
+        f.write(texto + "\n")
+    os.chmod(destino, 0o600)
+    try:
+        info = cl.resumo_lista_sgp([destino])
+    except SystemExit:
+        info = {"n": 0}
+    except Exception as e:  # nada do conteúdo vai para o log
+        print(f"Falha ao ler a tabela colada: {type(e).__name__}", file=sys.stderr, flush=True)
+        info = {"n": 0}
+    if not info.get("n"):
+        os.remove(destino)
+        enviar(chat, "Não consegui achar cadastros nesse texto (preciso de linhas com nome e data dd/mm/aaaa). "
+                     "Copie a tabela inteira da tela do SGP, a partir do cabeçalho Nome, e cole de novo.")
+        return
+    enviar(chat, texto_lista_sgp(f"Recebi a tabela colada: {info['n']} linha(s) com data. Guardei só nesta VM (pasta privada).", cl))
+
+
+def comando_leads():
+    """Monta o comando do cruzamento de leads. Devolve (comando, None) ou (None, mensagem para o dono)."""
+    arqs = _arquivos_sgp()
     if not arqs:
-        return None, ("Ainda não recebi a planilha de leads do SGP. Mande o arquivo (.xlsx ou .csv) aqui no Telegram "
-                      "e depois escreva: cruzar leads.")
+        return None, ("Ainda não recebi a lista de leads do SGP. Mande o arquivo (.xlsx ou .csv) aqui no Telegram, ou copie "
+                      "a tabela da tela Pré-cadastro e cole numa mensagem. Depois escreva: cruzar leads.")
     conv = os.path.join(COLETA_DIR, "conversas.jsonl")
     if not os.path.exists(conv) or not os.path.getsize(conv):
         return None, ("A coleta das conversas do Chatmix ainda não baixou nada. Quando começar a baixar, peça de novo. "
                       "(Para iniciar a coleta: bash /opt/relatorio-sgp/iniciar_coleta.sh 15, como root.)")
-    return [PY, os.path.join(DIR_APP, "cruzar_leads.py"), "--sgp", arqs[-1], "--extrair-conversas", conv,
+    return [PY, os.path.join(DIR_APP, "cruzar_leads.py"), "--sgp", *arqs, "--extrair-conversas", conv,
+            "--nomes", os.path.join(COLETA_DIR, "PRIVADO_nomes.jsonl"),
             "--atendimentos", os.path.join(COLETA_DIR, "atendimentos.jsonl"),
             "--telefones", os.path.join(COLETA_DIR, "PRIVADO_telefones.jsonl"),
             "--saida-chatmix", os.path.join(LEADS_DIR, "leads_chatmix.csv"),
@@ -421,34 +489,32 @@ def tratar_arquivo(chat, doc):
         return
     os.makedirs(LEADS_DIR, mode=0o700, exist_ok=True)
     destino = os.path.join(LEADS_DIR, f"sgp_leads_{datetime.now(TZ):%Y%m%d_%H%M%S}{ext}")
+    cl = None
     try:
         baixar_arquivo(doc["file_id"], destino)
-        if DIR_APP not in sys.path:
-            sys.path.insert(0, DIR_APP)
-        import cruzar_leads as cl
-        linhas = cl.ler_tabela(destino)
+        cl = _importar_cl()
+        info = cl.resumo_lista_sgp([destino])
+    except SystemExit:
+        info = {"n": 0}
     except Exception as e:  # nada do conteúdo vai para o log
         print(f"Falha ao receber a planilha: {type(e).__name__}", file=sys.stderr, flush=True)
-        enviar(chat, "Não consegui ler esse arquivo. Confira se é a planilha de leads (.xlsx ou .csv) e mande de novo.")
+        if os.path.exists(destino):
+            os.remove(destino)
+        enviar(chat, "Não consegui ler esse arquivo. Confira se é a lista de leads (.xlsx ou .csv) e mande de novo.")
         return
-    if not linhas:
-        enviar(chat, "O arquivo está vazio. Confira o período e os filtros da exportação e mande de novo.")
+    if not info.get("n"):
+        cab = []
+        try:
+            tab = cl.ler_tabela(destino)
+            cab = list(tab[0])[:30] if tab else []
+        except Exception:
+            pass
+        os.remove(destino)
+        enviar(chat, "Não achei telefone nem nome com data dd/mm/aaaa nesse arquivo, então não guardei."
+               + (f" As colunas dele são: {', '.join(cab)}." if cab else " Ele parece vazio.")
+               + " Confira o período e os filtros da exportação e mande de novo.")
         return
-    ct, cd, cv = (cl.achar_col(linhas, c) for c in ("telefone", "data", "vendedor"))
-    datas = [d for d in (cl.parse_data(r.get(cd)) for r in linhas) if d] if cd else []
-    L = [f"Recebi *{nome}*: {len(linhas)} linha(s). Guardei só nesta VM (pasta privada).",
-         "Colunas reconhecidas: telefone = " + (f"'{ct}'" if ct else "NÃO ACHEI")
-         + " | data = " + (f"'{cd}'" if cd else "NÃO ACHEI") + " | vendedor = " + (f"'{cv}'" if cv else "não achei")]
-    if datas:
-        L.append(f"Período do arquivo: {min(datas):%d/%m/%Y} a {max(datas):%d/%m/%Y}.")
-    if not (ct and cd):
-        L.append("Sem telefone e data eu não consigo cruzar. As colunas do arquivo são: "
-                 + ", ".join(list(linhas[0])[:30]) + ". Diga qual coluna é o telefone e qual é a data de cadastro.")
-    else:
-        L.append("Para cruzar com as conversas do Chatmix, escreva: cruzar leads.")
-        if nota_coleta():
-            L.append(nota_coleta())
-    enviar(chat, "\n".join(L))
+    enviar(chat, texto_lista_sgp(f"Recebi *{nome}*. Guardei só nesta VM (pasta privada).", cl))
 
 
 def apagar_leads(chat):
@@ -460,7 +526,7 @@ def apagar_leads(chat):
                 apagados += 1
             except OSError:
                 pass
-    enviar(chat, f"Apaguei {apagados} arquivo(s) de leads desta VM (planilhas do SGP e a lista com telefones do Chatmix). "
+    enviar(chat, f"Apaguei {apagados} arquivo(s) de leads desta VM (listas do SGP e a lista do Chatmix com telefone e nome). "
                  "Os relatórios por protocolo (só com os 4 últimos dígitos) continuam guardados.")
 
 
@@ -625,6 +691,14 @@ def tratar(msg):
         threading.Thread(target=tratar_arquivo, args=(chat, msg["document"]), daemon=True).start()
         return
     texto = (msg.get("text") or "").strip()
+    try:
+        cl = _importar_cl()
+        colado = eh_tabela_colada(texto, cl)
+    except Exception:
+        cl, colado = None, False
+    if colado:
+        threading.Thread(target=tratar_texto_colado, args=(chat, texto, cl), daemon=True).start()
+        return
     if sem_acento(texto.lower()).strip("/ ") in ("apagar leads", "apagar a planilha", "apagar planilha"):
         apagar_leads(chat)
         return
