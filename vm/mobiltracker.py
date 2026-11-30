@@ -12,6 +12,15 @@ from datetime import datetime, timedelta, timezone
 
 import comum as c
 
+# Nome no rastreador -> nome usado no painel/Abastecimento (confirmado pelo dono em 30/11/2026).
+# Sem rastreador: Hilux (não aparece na conta), Astra e Gerador.
+VEICULO = {"fan 150": "Moto", "siena": "Siena", "strada qsc-8525": "Strada", "uno mxm 7238": "Uno branco", "uno mille": "Uno prata"}
+
+
+def nome_veiculo(nome_rastreador):
+    return VEICULO.get((nome_rastreador or "").strip().lower(), (nome_rastreador or "").strip())
+
+
 BASE = os.environ.get("MOBILTRACKER_URL", "https://api.mobiltracker.com.br").rstrip("/")
 
 
@@ -120,7 +129,7 @@ def testar():
     hoje = c.hoje()
     agora = datetime.now(timezone.utc)
     for tid, nome in sorted(nomes.items(), key=lambda x: x[1]):
-        linha = [f"- {nome} (id {tid}):"]
+        linha = [f"- {nome_veiculo(nome)} (rastreador \"{nome}\", id {tid}):"]
         try:
             t = ultima_posicao_em(tid)
             idade = (agora - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 3600

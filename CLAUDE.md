@@ -100,3 +100,9 @@ Instalador dos agendamentos: `/opt/relatorio-sgp/instalar_agendamentos.sh` (prec
   /var/lib/relatorio-sgp/bot/auditoria_feedback.jsonl. Leia esse arquivo antes de cada auditoria e ajuste o que se procura.
 - Rede: o DNS da VM já falhou por minutos (3 servidores configurados desde 30/11). `comum.abrir()` repete chamadas quando a rede falha;
   o Sentinela avisa se o atualizador ficar 1 h sem baixar do GitHub.
+
+## Rastreamento (Mobiltracker, 30/11/2026)
+- `mobiltracker.py` (só leitura; chave MOBILTRACKER_KEY em /etc/relatorio-sgp.env, nunca mostrar). Comando do bot: "testar rastreador".
+- 5 rastreadores: Fan 150 = Moto; SIENA = Siena; STRADA QSC-8525 = Strada; Uno MXM 7238 = Uno branco; Uno mille = Uno prata. Hilux não aparece na
+  conta (perguntar à empresa); Astra e Gerador não têm rastreador.
+- O relatório diário da API (`/tracker-day-summary`) parou de atualizar em 13/11/2026: o km é calculado pelo histórico de posições (`/trackers/<id>/history`).
