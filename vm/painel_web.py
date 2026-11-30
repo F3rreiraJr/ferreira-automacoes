@@ -484,6 +484,14 @@ def atencoes(d):
 MESES_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
 
+def _km_cols(ab, mes, veic):
+    k = getattr(ab, "KM", {}).get((mes, veic))
+    if not k:
+        return '<td class="n">-</td><td class="n">-</td></tr>'
+    km = k[1] - k[0]
+    return '<td class="n">%d km</td><td class="n">%s</td></tr>' % (km, ("%.1f" % (km / k[2])).replace(".", ",") if k[2] else "-")
+
+
 def aba_abastecimento():
     """Aba Abastecimento: litros e R$ por veículo e total por mês (dados em abastecimento_dados.py)."""
     try:
@@ -496,21 +504,21 @@ def aba_abastecimento():
         tl = [l for l in ab.LINHAS if l[0] == m]
         tot_l, tot_r, tot_n = sum(l[5] for l in tl), sum(l[6] for l in tl), sum(l[4] for l in tl)
         trs = ""
-        for emp in ("Telecom", "Locações"):
+        for emp in ("Telecom",):
             ls = sorted((l for l in tl if l[1] == emp), key=lambda l: -l[6])
             if not ls:
                 continue
             for l in ls:
-                trs += ('<tr><td>%s</td><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td></tr>'
-                        % (esc(emp), esc(l[2]), esc(l[3]), l[4], ("%.1f" % l[5]).replace(".", ","), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")))
+                trs += ('<tr><td>%s</td><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td>'
+                        % (esc(emp), esc(l[2]), esc(l[3]), l[4], ("%.1f" % l[5]).replace(".", ","), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")) + _km_cols(ab, m, l[2]))
             sl, sr = sum(l[5] for l in ls), sum(l[6] for l in ls)
-            trs += ('<tr class="mut"><td colspan="3"><b>Subtotal %s</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td></tr>'
+            trs += ('<tr class="mut"><td colspan="3"><b>Subtotal %s</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td><td></td><td></td></tr>'
                     % (esc(emp), sum(l[4] for l in ls), ("%.1f" % sl).replace(".", ","), esc(brl(sr))))
         obs = "".join('<p class="mut">%s: %s</p>' % (esc(e), esc(o)) for (mm, e), o in ab.OBS.items() if mm == m)
         corpo = ('<div class="stats"><div><b>%s</b><span>Total do mês</span></div><div><b>%s L</b><span>Litros</span></div>'
                  '<div><b>%d</b><span>Abastecimentos</span></div></div>'
                  '<div class="tw"><table><tr><th>Empresa</th><th>Veículo</th><th>Combustível</th><th class="n">Vezes</th><th class="n">Litros</th>'
-                 '<th class="n">Valor</th><th class="n">R$/litro</th></tr>%s</table></div>%s'
+                 '<th class="n">Valor</th><th class="n">R$/litro</th><th class="n">Km rodados</th><th class="n">Km/l (estim.)</th></tr>%s</table></div>%s'
                  % (esc(brl(tot_r)), ("%.0f" % tot_l), tot_n, trs, obs))
         out += cartao("Abastecimento de %s de %s" % (MESES_PT[int(m[5:]) - 1], m[:4]),
                       "Combustível por veículo, lido das notas e fotos do Drive (posição em %s)." % ab.ATUALIZADO, corpo, {"ok": 1}, True)
