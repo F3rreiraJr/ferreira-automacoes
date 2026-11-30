@@ -20,6 +20,7 @@ Variáveis: SGP_*, CHATMIX_DOMINIO, CHATMIX_PUBLIC (opcional), RELATORIO_DIR
   PAINEL_CHATMIX=0           não consulta o Chatmix
 """
 import base64
+import hashlib
 import hmac
 import html
 import json
@@ -497,6 +498,8 @@ nav a.on,.wrap:not(:has(.aba:target)):not(:has(.mes:target)) nav a[href="#resumo
 .ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .ctl select,.ctl button{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
 .ctl button:hover,.ctl select:hover,.ctl button:focus-visible,.ctl select:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.ctl a.sair{font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:999px}
+.ctl a.sair:hover{color:var(--crit)}
 .ctl button[disabled]{opacity:.6;cursor:wait}
 .dir{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 @media (max-width:640px){.dir{align-items:flex-start}}
@@ -835,7 +838,7 @@ def render(d):
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<noscript><meta http-equiv="refresh" content="300"></noscript><meta name="robots" content="noindex,nofollow"><title>Painel Ferreira Telecom</title>'
             '<style>%s</style></head><body data-min="__MIN__"><div class="wrap">'
-            '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s</div></div></div><div class="dir">%s<div class="ctl"><label>Atualizar a cada <select id="intv"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label><button type="button" id="agora">Atualizar agora</button><span id="msgctl"></span></div></div></header>'
+            '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s</div></div></div><div class="dir">%s<div class="ctl"><label>Atualizar a cada <select id="intv"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label><button type="button" id="agora">Atualizar agora</button><a class="sair" href="/sair">Sair</a><span id="msgctl"></span></div></div></header>'
             '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a>%s<a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
             '<div class="aba" id="resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
             '<div class="aba" id="financeiro"><div class="grid">%s%s</div></div>'
@@ -870,6 +873,55 @@ def gerar(saida=None):
 
 
 # ============================================================================ servidor
+LOGIN_CSS = """
+:root{--bg:#eef2f6;--card:#fff;--fg:#14212b;--muted:#5a6b79;--line:#dde4ea;--accent:#2e5f9e;--crit:#b3261e;--critbg:#fbe3e0;--inp:#f6f8fb}
+@media (prefers-color-scheme: dark){:root{--bg:#0d1319;--card:#151f28;--fg:#e5edf2;--muted:#8fa2b0;--line:#243442;--accent:#6aa3e6;--crit:#ff8a80;--critbg:#3d1714;--inp:#0f1820;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;color:var(--fg);
+font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+background:radial-gradient(900px 500px at 15% -10%,rgba(46,95,158,.22),transparent 60%),radial-gradient(800px 500px at 100% 110%,rgba(46,95,158,.18),transparent 60%),var(--bg)}
+.box{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:34px 30px 26px;box-shadow:0 12px 40px rgba(20,33,43,.12)}
+.lg{display:flex;justify-content:center;margin-bottom:18px}
+.lg span{background:#fff;border-radius:14px;padding:10px 18px;border:1px solid var(--line);display:flex}
+.lg img{height:64px;width:auto;display:block}
+h1{font-size:22px;margin:0;text-align:center;letter-spacing:-.01em}
+.sub{text-align:center;color:var(--muted);font-size:14px;margin:4px 0 22px}
+label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+.campo{position:relative}
+input[type=text],input[type=password]{width:100%;font:inherit;font-size:16px;color:var(--fg);background:var(--inp);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+input[type=text]:focus,input[type=password]:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.ver{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--accent);font:inherit;font-size:13px;font-weight:600;padding:8px 10px;cursor:pointer;display:none}
+.js .ver{display:block}.js #senha{padding-right:70px}
+.lem{display:flex;align-items:center;gap:8px;margin:16px 0 4px;font-size:14px;color:var(--muted);font-weight:400}
+.lem input{width:18px;height:18px;accent-color:var(--accent)}
+button.ent{width:100%;margin-top:18px;font:inherit;font-size:16px;font-weight:700;color:#fff;background:var(--accent);border:0;border-radius:10px;padding:13px;cursor:pointer}
+button.ent:hover,button.ent:focus-visible{filter:brightness(1.08);outline:none}
+.erro{background:var(--critbg);color:var(--crit);border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;margin-bottom:6px}
+.rod{margin-top:22px;text-align:center;color:var(--muted);font-size:12px}
+"""
+
+LOGIN_JS = """
+(function(){document.documentElement.className+=' js';var b=document.getElementById('ver'),i=document.getElementById('senha');
+if(b&&i)b.addEventListener('click',function(){var m=i.type==='password';i.type=m?'text':'password';b.textContent=m?'Ocultar':'Mostrar'});})();
+"""
+HASH_LOGIN_JS = _b64.b64encode(_hl.sha256(LOGIN_JS.encode("utf-8")).digest()).decode()
+
+
+def pagina_login(erro=""):
+    aviso = '<div class="erro" role="alert">%s</div>' % esc(erro) if erro else ""
+    return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="robots" content="noindex,nofollow"><title>Entrar · Painel Ferreira Telecom</title><style>%s</style></head><body>'
+            '<main class="box"><div class="lg">%s</div><h1>Painel de operação</h1><p class="sub">Entre para acompanhar a empresa</p>%s'
+            '<form method="post" action="/entrar" autocomplete="on">'
+            '<label for="usuario">Usuário</label><input type="text" id="usuario" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>'
+            '<label for="senha">Senha</label><div class="campo"><input type="password" id="senha" name="senha" autocomplete="current-password" required>'
+            '<button type="button" class="ver" id="ver">Mostrar</button></div>'
+            '<label class="lem"><input type="checkbox" name="lembrar" value="1" checked> Manter conectado neste aparelho por 30 dias</label>'
+            '<button class="ent" type="submit">Entrar</button></form>'
+            '<div class="rod">Acesso restrito · Ferreira Telecom</div></main><script>%s</script></body></html>'
+            % (LOGIN_CSS, LOGO, aviso, LOGIN_JS))
+
+
 INTERVALOS = (1, 5, 10, 30, 60)
 ULTIMA_GERACAO = [0.0]
 
@@ -923,6 +975,18 @@ def servir():
     https = bool(cert and chave)
     porta = int(os.environ.get("PAINEL_PORTA", "8443" if https else "8080"))
     esperado = (usuario + ":" + senha).encode("utf-8")
+    segredo = hashlib.sha256(b"painel-sessao:" + esperado).digest()
+
+    def novo_token(dias):
+        exp = int(time.time()) + dias * 86400
+        return "%d.%s" % (exp, hmac.new(segredo, str(exp).encode(), hashlib.sha256).hexdigest())
+
+    def token_ok(tok):
+        try:
+            exp, _, sig = tok.partition(".")
+            return int(exp) > time.time() and hmac.compare_digest(sig, hmac.new(segredo, exp.encode(), hashlib.sha256).hexdigest())
+        except (ValueError, TypeError):
+            return False
 
     class H(BaseHTTPRequestHandler):
         server_version = "painel"
@@ -940,7 +1004,7 @@ def servir():
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%s'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'" % HASH_JS)
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%s' 'sha256-%s'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'self'" % (HASH_JS, HASH_LOGIN_JS))
             if https:
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             for k2, v in extra:
@@ -949,12 +1013,43 @@ def servir():
             if self.command != "HEAD":
                 self.wfile.write(corpo)
 
+        def _cookie(self, valor, seg):
+            seguro = https or self.headers.get("X-Forwarded-Proto", "") == "https"
+            return "painel_sessao=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (valor, seg, "; Secure" if seguro else "")
+
+        def _entrar(self):
+            ip, agora = self.client_address[0], time.time()
+            with TRAVA:
+                if FALHAS.get(ip, (0, 0))[1] > agora:
+                    return self._resp(429, pagina_login("Muitas tentativas. Tente de novo em alguns minutos.").encode("utf-8"), "text/html; charset=utf-8")
+            try:
+                n = min(int(self.headers.get("Content-Length", "0")), 2048)
+                dados = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
+            except (ValueError, OSError):
+                dados = {}
+            u, sn = (dados.get("usuario", [""])[0]).strip(), dados.get("senha", [""])[0]
+            if hmac.compare_digest((u + ":" + sn).encode("utf-8"), esperado):
+                with TRAVA:
+                    FALHAS.pop(ip, None)
+                lembrar = dados.get("lembrar", [""])[0] == "1"
+                dias = 30 if lembrar else 1
+                return self._resp(303, b"", extra=[("Location", "/"), ("Set-Cookie", self._cookie(novo_token(dias), dias * 86400))])
+            with TRAVA:
+                n_f = FALHAS.get(ip, (0, 0))[0] + 1
+                FALHAS[ip] = (0, agora + BLOQUEIO_SEG) if n_f >= MAX_FALHAS else (n_f, 0)
+            time.sleep(0.8)  # atrasa quem tenta adivinhar
+            return self._resp(401, pagina_login("Usuário ou senha incorretos.").encode("utf-8"), "text/html; charset=utf-8")
+
         def _autorizado(self):
             ip, agora = self.client_address[0], time.time()
             with TRAVA:
                 n, ate = FALHAS.get(ip, (0, 0))
                 if ate > agora:
                     return None  # bloqueado
+            for parte in self.headers.get("Cookie", "").split(";"):
+                k_, _, v_ = parte.strip().partition("=")
+                if k_ == "painel_sessao" and token_ok(v_):
+                    return True
             cab = self.headers.get("Authorization", "")
             ok = False
             if cab.startswith("Basic "):
@@ -974,8 +1069,11 @@ def servir():
             r = self._autorizado()
             if r is None:
                 return self._resp(429, "Muitas tentativas. Tente mais tarde.".encode())
+            rota_ = self.path.split("?")[0]
+            if rota_ == "/sair":
+                return self._resp(303, b"", extra=[("Location", "/"), ("Set-Cookie", self._cookie("", 0))])
             if not r:
-                return self._resp(401, "Acesso restrito.".encode(), extra=[("WWW-Authenticate", 'Basic realm="Painel Ferreira Telecom", charset="UTF-8"')])
+                return self._resp(200, pagina_login().encode("utf-8"), "text/html; charset=utf-8")
             if self.path.split("?")[0] not in ("/", "/index.html"):
                 return self._resp(404, b"Nao encontrado.")
             try:
@@ -989,6 +1087,8 @@ def servir():
         do_HEAD = do_GET
 
         def do_POST(self):
+            if self.path.split("?")[0] == "/entrar":
+                return self._entrar()
             r = self._autorizado()
             if r is None:
                 return self._resp(429, "Muitas tentativas. Tente mais tarde.".encode())
