@@ -2,6 +2,9 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-04', 'Telecom', 'Siena', 'Gasolina aditivada', 3, 112.86, 749.07),
+    ('2026-04', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 78.98, 516.11),
+    ('2026-04', 'Telecom', 'Moto', 'Gasolina aditivada', 2, 22.77, 150.02),
     ('2026-05', 'Telecom', 'Strada', 'Gasolina aditivada', 2, 101.87, 667.09),
     ('2026-05', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 78.06, 525.08),
     ('2026-05', 'Telecom', 'Uno prata', 'Gasolina aditivada', 3, 108.33, 722.59),
@@ -44,6 +47,8 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-04', 'Siena'): (191491, 192144, 72.4),
+    ('2026-04', 'Uno branco'): (147438, 147822, 39.55),
     ('2026-05', 'Strada'): (143975, 144504, 54.93),
     ('2026-05', 'Siena'): (192497, 192813, 36.88),
     ('2026-05', 'Uno prata'): (138851, 139605, 75.87),
@@ -69,6 +74,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-04', 'Telecom'): 'Abril: a pasta só tem notas de Siena, Uno branco e Moto (nenhuma de Strada, Uno prata ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-05', 'Telecom'): 'Maio: nenhuma nota da Hilux na pasta. A nota do Uno branco de 27/05 estava com nome de junho (27.06), mas a data da nota é 27/05, então entrou em maio.',
     ('2026-06', 'Telecom'): 'Junho: a pasta só tem notas de Siena, Uno branco, Uno prata e Moto (nenhuma de Strada ou Hilux). Se faltou nota, o total está menor que o real.',
     ('2026-07', 'Telecom'): 'Julho: só 1 abastecimento do Siena e nenhum da Hilux nas notas da pasta. Se faltou nota, o total está menor que o real.',
