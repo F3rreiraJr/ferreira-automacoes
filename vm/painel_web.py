@@ -405,6 +405,26 @@ tr.mut td{color:var(--muted)}
 .err{color:var(--crit);font-size:13px;margin:6px 0}.mut{color:var(--muted);font-size:13px}
 footer{margin-top:28px;color:var(--muted);font-size:12px;text-align:center}
 @media (max-width:480px){.bar{grid-template-columns:96px 1fr auto}.logo img{height:38px}}
+
+nav{gap:8px}
+nav a{padding:9px 18px;font-size:14px;cursor:pointer}
+nav a.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.js .aba[hidden]{display:none}
+.aba>.grupo:first-child{margin-top:14px}
+.subtabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
+.subtabs button{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
+.subtabs button:hover,.subtabs button:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.subtabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.js .mes[hidden]{display:none}
+.mes{margin-bottom:12px}
+.vtot{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin:8px 0 4px}
+.vtot div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.vtot b{display:block;font-size:20px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.vtot span{font-size:12px;color:var(--muted)}
+.stats small{display:block;margin-top:2px}
+.bar .v{min-width:120px;text-align:right}
+.delta{font-size:12px;font-weight:600}.delta.up{color:var(--crit)}.delta.down{color:var(--good)}
+@media (max-width:480px){nav a{padding:8px 13px;font-size:13px}}
 """
 
 try:
@@ -492,37 +512,99 @@ def _km_cols(ab, mes, veic):
     return '<td class="n">%d km</td><td class="n">%s</td></tr>' % (km, ("%.1f" % (km / k[2])).replace(".", ",") if k[2] else "-")
 
 
+MESES_CURTO = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+
+
+def _num(v, casas=1):
+    return (("%." + str(casas) + "f") % v).replace(".", ",")
+
+
 def aba_abastecimento():
-    """Aba Abastecimento: litros e R$ por veículo e total por mês (dados em abastecimento_dados.py)."""
+    """Aba Abastecimento (só Telecom): visão do ano + um painel por mês, escolhido nos botões."""
     try:
         import abastecimento_dados as ab
     except ImportError:
         return '<p class="mut">Sem dados de abastecimento nesta instalação.</p>'
-    meses = sorted({l[0] for l in ab.LINHAS}, reverse=True)
-    out = ""
-    for m in meses:
-        tl = [l for l in ab.LINHAS if l[0] == m]
-        tot_l, tot_r, tot_n = sum(l[5] for l in tl), sum(l[6] for l in tl), sum(l[4] for l in tl)
+    linhas_t = [l for l in ab.LINHAS if l[1] == "Telecom"]
+    if not linhas_t:
+        return '<p class="mut">Sem dados de abastecimento nesta instalação.</p>'
+    meses = sorted({l[0] for l in linhas_t})
+    tot_mes = {m: sum(l[6] for l in linhas_t if l[0] == m) for m in meses}
+
+    # ---- visão do ano
+    ano = meses[-1][:4]
+    tr_, tl_, tn_ = sum(l[6] for l in linhas_t), sum(l[5] for l in linhas_t), sum(l[4] for l in linhas_t)
+    por_v = {}
+    for l in linhas_t:
+        por_v[l[2]] = por_v.get(l[2], 0) + l[6]
+    itens_m = [{"rotulo": MESES_CURTO[int(m[5:]) - 1], "total": tot_mes[m]} for m in meses]
+    barras_v = barras([{"nome": v, "total": t} for v, t in sorted(por_v.items(), key=lambda x: -x[1])], "total",
+                      lambda i: "%s (%d%%)" % (brl(i["total"]), round(100 * i["total"] / tr_) if tr_ else 0))
+    visao = ('<div class="stats"><div><b>%s</b><span>Total no ano</span></div><div><b>%s L</b><span>Litros</span></div>'
+             '<div><b>%d</b><span>Abastecimentos</span></div><div><b>%s</b><span>Média por mês</span></div></div>'
+             '<h3>Gasto por mês</h3>%s<h3>Gasto por veículo no ano</h3>%s'
+             % (esc(brl(tr_)), ("%.0f" % tl_), tn_, esc(brl(tr_ / len(meses))),
+                colunas(itens_m, "total", lambda i: ("%.0f" % i["total"]) if i["total"] else ""), barras_v))
+    paineis = ('<div class="mes" id="mes-ano"><section class="card wide"><h2>Visão de %s</h2>'
+               '<p class="dica">Resumo de todos os meses. Escolha um mês nos botões acima para ver o detalhe.</p>%s</section></div>'
+               % (esc(ano), visao))
+    botoes = ['<button type="button" data-mes="ano">Visão geral</button>']
+
+    for i, m in enumerate(meses):
+        tl = sorted((l for l in linhas_t if l[0] == m), key=lambda l: -l[6])
+        tot_l, tot_r, tot_n = sum(l[5] for l in tl), tot_mes[m], sum(l[4] for l in tl)
+        delta = ""
+        if i > 0 and tot_mes[meses[i - 1]]:
+            dv = 100 * (tot_r - tot_mes[meses[i - 1]]) / tot_mes[meses[i - 1]]
+            delta = '<small class="delta %s">%s%d%% vs mês anterior</small>' % ("up" if dv > 0 else "down", "+" if dv > 0 else "", round(dv))
         trs = ""
-        for emp in ("Telecom",):
-            ls = sorted((l for l in tl if l[1] == emp), key=lambda l: -l[6])
-            if not ls:
-                continue
-            for l in ls:
-                trs += ('<tr><td>%s</td><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td>'
-                        % (esc(emp), esc(l[2]), esc(l[3]), l[4], ("%.1f" % l[5]).replace(".", ","), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")) + _km_cols(ab, m, l[2]))
-            sl, sr = sum(l[5] for l in ls), sum(l[6] for l in ls)
-            trs += ('<tr class="mut"><td colspan="3"><b>Subtotal %s</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td><td></td><td></td></tr>'
-                    % (esc(emp), sum(l[4] for l in ls), ("%.1f" % sl).replace(".", ","), esc(brl(sr))))
-        obs = "".join('<p class="mut">%s: %s</p>' % (esc(e), esc(o)) for (mm, e), o in ab.OBS.items() if mm == m)
-        corpo = ('<div class="stats"><div><b>%s</b><span>Total do mês</span></div><div><b>%s L</b><span>Litros</span></div>'
+        for l in tl:
+            trs += ('<tr><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td class="n">%s</td>'
+                    % (esc(l[2]), esc(l[3]), l[4], _num(l[5]), esc(brl(l[6])), esc(brl(l[6] / l[5]) if l[5] else "-")) + _km_cols(ab, m, l[2]))
+        trs += ('<tr class="mut"><td colspan="2"><b>Total</b></td><td class="n">%d</td><td class="n">%s L</td><td class="n">%s</td><td></td><td></td><td></td></tr>'
+                % (tot_n, _num(tot_l), esc(brl(tot_r))))
+        obs = "".join('<p class="mut">%s</p>' % esc(o) for (mm, e), o in ab.OBS.items() if mm == m and e == "Telecom")
+        barras_m = barras([{"nome": l[2], "total": l[6]} for l in tl], "total",
+                          lambda x: "%s (%d%%)" % (brl(x["total"]), round(100 * x["total"] / tot_r) if tot_r else 0))
+        corpo = ('<div class="stats"><div><b>%s</b><span>Total do mês</span>%s</div><div><b>%s L</b><span>Litros</span></div>'
                  '<div><b>%d</b><span>Abastecimentos</span></div></div>'
-                 '<div class="tw"><table><tr><th>Empresa</th><th>Veículo</th><th>Combustível</th><th class="n">Vezes</th><th class="n">Litros</th>'
+                 '<h3>Quanto cada veículo gastou</h3>%s'
+                 '<h3>Detalhe por veículo</h3><div class="tw"><table><tr><th>Veículo</th><th>Combustível</th><th class="n">Vezes</th><th class="n">Litros</th>'
                  '<th class="n">Valor</th><th class="n">R$/litro</th><th class="n">Km rodados</th><th class="n">Km/l (estim.)</th></tr>%s</table></div>%s'
-                 % (esc(brl(tot_r)), ("%.0f" % tot_l), tot_n, trs, obs))
-        out += cartao("Abastecimento de %s de %s" % (MESES_PT[int(m[5:]) - 1], m[:4]),
-                      "Combustível por veículo, lido das notas e fotos do Drive (posição em %s)." % ab.ATUALIZADO, corpo, {"ok": 1}, True)
-    return out
+                 % (esc(brl(tot_r)), delta, ("%.0f" % tot_l), tot_n, barras_m, trs, obs))
+        paineis += ('<div class="mes" id="mes-%s"><section class="card wide"><h2>%s de %s</h2><p class="dica">Combustível por veículo, lido das notas e fotos do Drive (posição em %s).</p>%s</section></div>'
+                    % (m, esc(MESES_PT[int(m[5:]) - 1].capitalize()), m[:4], esc(ab.ATUALIZADO), corpo))
+        botoes.append('<button type="button" data-mes="%s">%s</button>' % (m, MESES_CURTO[int(m[5:]) - 1]))
+    return '<div class="subtabs">%s</div>%s' % ("".join(botoes), paineis)
+
+
+JS = """
+(function(){
+var d=document.documentElement;d.className+=' js';
+function g(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function s(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function aba(id){
+  var as=document.querySelectorAll('.aba'),ok=false;
+  as.forEach(function(a){if(a.id==='aba-'+id)ok=true});
+  if(!ok)id='resumo';
+  as.forEach(function(a){a.hidden=a.id!=='aba-'+id});
+  document.querySelectorAll('nav a').forEach(function(l){l.classList.toggle('on',l.getAttribute('href')==='#'+id)});
+  s('aba',id);return id;
+}
+function mes(id){
+  var ps=document.querySelectorAll('.mes');if(!ps.length)return;
+  var ok=false;ps.forEach(function(p){if(p.id==='mes-'+id)ok=true});
+  if(!ok){var bs=document.querySelectorAll('.subtabs button');id=bs.length?bs[bs.length-1].getAttribute('data-mes'):'ano'}
+  ps.forEach(function(p){p.hidden=p.id!=='mes-'+id});
+  document.querySelectorAll('.subtabs button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-mes')===id)});
+  s('mes',id);
+}
+function ir(){var h=location.hash.slice(1);var id=aba(h||g('aba')||'resumo');if(h&&h!==id)history.replaceState(null,'','#'+id);window.scrollTo(0,0)}
+window.addEventListener('hashchange',ir);
+document.querySelectorAll('.subtabs button').forEach(function(b){b.addEventListener('click',function(){mes(b.getAttribute('data-mes'))})});
+mes(g('mes')||'');ir();
+})();
+"""
 
 
 def render(d):
@@ -651,15 +733,15 @@ def render(d):
             '<style>%s</style></head><body><div class="wrap">'
             '<header class="top"><div class="brand">%s<div><h1>Painel de operação</h1><div class="sub">%s, %s · atualizado às %s · a página se atualiza sozinha</div></div></div>%s</header>'
             '<nav><a href="#resumo">Resumo</a><a href="#financeiro">Financeiro</a><a href="#operacao">Operação</a><a href="#atendimento">Atendimento</a><a href="#abastecimento">Abastecimento</a><a href="#sistema">Sistema</a></nav>'
-            '<div id="resumo" class="grupo">Resumo</div>%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div>'
-            '<div id="financeiro" class="grupo">Financeiro</div><div class="grid">%s%s</div>'
-            '<div id="operacao" class="grupo">Operação</div><div class="grid">%s%s</div>'
-            '<div id="atendimento" class="grupo">Atendimento</div><div class="grid">%s</div>'
-            '<div id="abastecimento" class="grupo">Abastecimento</div><div class="grid">%s</div>'
-            '<div id="sistema" class="grupo">Sistema</div><div class="grid">%s</div>'
-            '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div></body></html>'
+            '<div class="aba" id="aba-resumo">%s<div class="atencao"><h2>O que precisa de atenção</h2>%s</div><div class="kpis">%s</div></div>'
+            '<div class="aba" id="aba-financeiro"><div class="grid">%s%s</div></div>'
+            '<div class="aba" id="aba-operacao"><div class="grid">%s%s</div></div>'
+            '<div class="aba" id="aba-atendimento"><div class="grid">%s</div></div>'
+            '<div class="aba" id="aba-abastecimento">%s</div>'
+            '<div class="aba" id="aba-sistema"><div class="grid">%s</div></div>'
+            '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div><script>%s</script></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
-               aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_abastecimento(), c_saude))
+               aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_abastecimento(), c_saude, JS))
 
 
 def gerar(saida=None):
