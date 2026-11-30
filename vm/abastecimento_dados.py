@@ -2,6 +2,11 @@
 Só totais (sem nota individual, sem placa, CPF ou CNPJ). Atualizado à mão quando o dono pede (o painel não acessa o Drive).
 Linha: (mês, empresa, veículo, combustível, nº de abastecimentos, litros, R$)."""
 LINHAS = [
+    ('2026-01', 'Telecom', 'Siena', 'Gasolina aditivada', 1, 40.25, 240.66),
+    ('2026-01', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 83.02, 513.04),
+    ('2026-01', 'Telecom', 'Uno prata', 'Gasolina aditivada', 2, 75.9, 469.06),
+    ('2026-01', 'Telecom', 'Moto', 'Gasolina aditivada', 2, 25.85, 157.02),
+    ('2026-01', 'Telecom', 'Gerador', 'Gasolina aditivada', 1, 4.17, 25.79),
     ('2026-02', 'Telecom', 'Siena', 'Gasolina aditivada', 4, 115.35, 695.52),
     ('2026-02', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 82.43, 497.02),
     ('2026-02', 'Telecom', 'Uno prata', 'Gasolina aditivada', 1, 33.46, 201.75),
@@ -57,6 +62,8 @@ LINHAS = [
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
 KM = {
+    ('2026-01', 'Uno branco'): (145372, 145768, 40.46),
+    ('2026-01', 'Moto'): (44070, 44542, 12.14),
     ('2026-02', 'Siena'): (189796, 190522, 75.21),
     ('2026-02', 'Uno branco'): (146102, 146467, 40.63),
     ('2026-03', 'Uno branco'): (146838, 147135, 37.94),
@@ -87,6 +94,7 @@ KM = {
 
 # Observações por (mês, empresa) mostradas no painel
 OBS = {
+    ('2026-01', 'Telecom'): 'Janeiro: nenhuma nota da Strada nem da Hilux. A nota do Gerador (31/01, gasolina) estava na pasta de fevereiro, mas é de janeiro. Uno prata sem km/l: a foto de 26/01 mostra o hodômetro parcial, não o total. Moto: a foto de 05/01 está borrada, então o km/l dela é aproximado.',
     ('2026-02', 'Telecom'): 'Fevereiro: nenhuma nota da Strada nem da Hilux. Em 14/02 a Siena tem 2 notas seguidas (R$ 156,64 e R$ 90,84, um mesmo abastecimento dividido), contadas como 2.',
     ('2026-03', 'Telecom'): 'Março: nenhuma nota da Strada. O Gerador (diesel, nota de 03/03) estava na pasta da Telecom e foi incluído. A Siena só tem foto do velocímetro de um dia, então não deu para calcular o km/l dela.',
     ('2026-04', 'Telecom'): 'Abril: a pasta só tem notas de Siena, Uno branco e Moto (nenhuma de Strada, Uno prata ou Hilux). Se faltou nota, o total está menor que o real.',
