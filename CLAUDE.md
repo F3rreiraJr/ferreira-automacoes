@@ -23,6 +23,8 @@ em vez de mandar ele digitar comandos. Seu usuário é `agente` (sem root, sem s
   leads_chatmix.csv e as tabelas do SGP coladas/enviadas no Telegram (sgp_leads_*) ficam só nessa pasta privada; o cruzamento é por
   nome + data. Nome nunca em log, mensagem, relatório nem WhatsApp (o relatório mostra só protocolo, atendente e 4 últimos dígitos).
   O dono apaga tudo com "apagar leads" no Telegram.
+- QUARTA EXCEÇÃO (30/11/2026, pedido do dono): o painel web mostra NOME do cliente e Nº DO CONTRATO só na tabela "OS mais antigas em aberto"
+  (aba Operação), atrás do login. Sem endereço, telefone ou CPF; o nome fica só no HTML gerado (a seção "os" não entra no cache e o log só imprime contagens).
 - Antes de agendar uma tarefa nova, teste com `--sem-envio` e mostre o resultado ao dono.
 
 ## Onde está tudo

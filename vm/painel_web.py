@@ -5,7 +5,8 @@ contratos, atendimento (Chatmix) e a saúde dos agentes.
 
 SÓ LEITURA. Não altera nada no SGP/Chatmix e não envia mensagem a ninguém.
 A página tem SÓ contagens, valores, números de OS/protocolo, motivos e nomes de fornecedores e técnicos.
-NENHUM nome de cliente, CPF, telefone ou endereço (nem na página, nem no cache, nem no log).
+NENHUM CPF, telefone ou endereço de cliente. Única exceção (dono, 30/11/2026): nome e nº do contrato na tabela "OS mais antigas em aberto"
+(a seção "os" não vai para o cache e o log só imprime contagens).
 
 Dois modos:
   python3 painel_web.py --gerar [--saida ARQUIVO]   coleta os dados e escreve a página (o cron roda a cada 10 min)
@@ -131,7 +132,8 @@ def coletar_os(hoje):
             "internas": sum(1 for o in aberta if not c.eh_externa(o)),
             "por_status": dict(Counter(c.STATUS_OS.get(o.get("status_id"), "?") for o in ext)),
             "faixas": [{"nome": n, "qtd": faixas.get(n, 0)} for n in ("0 a 2 dias", "3 a 7 dias", "8 a 30 dias", "Mais de 30 dias")],
-            "antigas": [{"id": o.get("id"), "prot": o.get("ocorrencia") or "", "motivo": (o.get("motivo") or "sem motivo")[:60],
+            "antigas": [{"id": o.get("id"), "prot": o.get("ocorrencia") or "",
+                         "cliente": (o.get("cliente") or "não informado").strip()[:40], "contrato": o.get("contrato") or "", "motivo": (o.get("motivo") or "sem motivo")[:60],
                          "idade": idade(o), "estado": c.STATUS_OS.get(o.get("status_id"), "?"),
                          "tecnico": c.tecnico(o) or "sem técnico"} for o in antigas],
             "agendadas_hoje": len(agenda), "fechadas_hoje": len(fin_hoje),
@@ -878,8 +880,9 @@ def render(d):
         status = " · ".join("%s %d" % (k2, v) for k2, v in sorted(osd["por_status"].items()))
         trs = "".join('<tr><td>%s</td><td class="n">%d</td><td class="n">%d</td><td class="n">%d</td><td class="n">%d</td></tr>'
                       % (esc(t["nome"]), t["agendadas"], t["execucao"], t["fechadas_hoje"], t["fechadas_7d"]) for t in osd["tecnicos"])
-        ant = "".join('<tr><td>%s</td><td>%s</td><td>%s</td><td class="n">%d d</td></tr>'
-                      % (esc(str(o["id"])), esc(o["motivo"]), esc(o["tecnico"]), o["idade"]) for o in osd["antigas"])
+        ant = "".join('<tr><td>%s</td><td><b>%s</b><br><span class="mut">Contrato %s</span></td><td>%s</td><td>%s</td><td class="n">%d d</td></tr>'
+                      % (esc(str(o["id"])), esc(o.get("cliente", "")), esc(str(o.get("contrato") or "-")), esc(o["motivo"]), esc(o["tecnico"]), o["idade"])
+                      for o in osd["antigas"])
         esq = ('<div class="stats"><div><b>%d</b><span>Abertas</span></div><div><b>%d</b><span>Sem técnico</span></div>'
                '<div><b>%d</b><span>Agendadas hoje</span></div><div><b>%d</b><span>Fechadas hoje</span></div></div>'
                '<div class="mut">Situação: %s. Internas abertas (escritório): %d.</div>'
@@ -888,8 +891,8 @@ def render(d):
                + "<h3>Fechadas por dia (externas)</h3>" + colunas(osd["serie"], "qtd", lambda i: str(i["qtd"]) if i["qtd"] else ""))
         dir_ = ('<h3>Técnicos</h3><div class="tw"><table><tr><th>Técnico</th><th class="n">Agendadas hoje</th><th class="n">Em execução</th>'
                 '<th class="n">Fechou hoje</th><th class="n">Fechou em 7 dias</th></tr>%s</table></div>'
-                '<h3>As OS mais antigas em aberto</h3><div class="tw"><table><tr><th>OS</th><th>Motivo</th><th>Técnico</th><th class="n">Aberta há</th></tr>%s</table></div>'
-                % (trs or '<tr><td colspan="5">Sem dados.</td></tr>', ant or '<tr><td colspan="4">Nenhuma.</td></tr>'))
+                '<h3>As OS mais antigas em aberto</h3><div class="tw"><table><tr><th>OS</th><th>Cliente / contrato</th><th>Motivo</th><th>Técnico</th><th class="n">Aberta há</th></tr>%s</table></div>'
+                % (trs or '<tr><td colspan="5">Sem dados.</td></tr>', ant or '<tr><td colspan="5">Nenhuma.</td></tr>'))
         corpo = '<div class="duas"><div>%s</div><div>%s</div></div>' % (esq, dir_)
     c_os = cartao("Ordens de serviço e técnicos", "Serviços de campo (OS externas) em aberto e o trabalho de cada técnico.", corpo, osd, True)
     corpo = ""
@@ -962,7 +965,7 @@ def render(d):
             '<div class="aba" id="atendimento"><div class="grid">%s</div></div>'
             '%s<div class="aba" id="abastecimento">%s</div>'
             '<div class="aba" id="sistema"><div class="grid">%s</div></div>'
-            '<footer>Só números e totais: esta página não mostra nome, CPF, telefone ou endereço de cliente.</footer></div><script>%s</script></body></html>'
+            '<footer>Só números e totais. Única exceção: nome e contrato do cliente nas OS mais antigas em aberto (autorizado pelo dono). Nunca CPF, telefone ou endereço.</footer></div><script>%s</script></body></html>'
             % (CSS, LOGO, esc(d["dia_semana"].capitalize()), esc(data_br), esc(d["gerado_em"][-5:]), pilula,
                '<a href="#frota">Frota</a>' if tem_frota else "", aviso, aten, "".join(kp), c_contas, c_inad, c_os, c_ctr, c_at, aba_frota, aba_abastecimento((d.get("frota") or {}).get("meses")), c_saude, JS))
 
