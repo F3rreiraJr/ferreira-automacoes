@@ -107,3 +107,10 @@ Instalador dos agendamentos: `/opt/relatorio-sgp/instalar_agendamentos.sh` (prec
 - `mobiltracker.py` (só leitura; chave MOBILTRACKER_KEY em /etc/relatorio-sgp.env, nunca mostrar). Comando do bot: "testar rastreador".
 - 5 rastreadores: Fan 150 = Moto; SIENA = Siena; STRADA QSC-8525 = Strada; Uno MXM 7238 = Uno branco; Uno mille = Uno prata. A Hilux está em OUTRA conta da Mobiltracker: precisa de MOBILTRACKER_KEY_2 (o script já aceita até 3 contas); Astra e Gerador não têm rastreador.
 - O relatório diário da API (`/tracker-day-summary`) parou de atualizar em 13/11/2026: o km é calculado pelo histórico de posições (`/trackers/<id>/history`).
+
+## Avaliação dos atendimentos e aprendizado (01/12/2026)
+- `analisar_atendimentos.py` (agente "avaliacao"; no bot: "avaliar atendimentos"): lê a coleta (atendimentos.jsonl + conversas.jsonl anonimizadas) e mostra os 3-5 principais
+  erros POR TIPO (vendas, suporte, cobrança, cancelamento, visita) e POR ATENDENTE, com protocolos de exemplo e o que treinar. Só protocolo/contagem; nunca nome ou telefone.
+- Regras E01-E18 no próprio script (REGRAS). O dono ensina: "regra E05 errada|certa|desativar|ativar" -> `regras_feedback.jsonl` (pasta do bot); regra com 2+ votos
+  "errada" desliga sozinha. Botões fb:ana-AAAAMMDD vão para `auditoria_feedback.jsonl`; as frases aparecem como "Pedidos seus ainda sem regra": o agente (Claude) deve
+  transformá-las em regra nova no script. Antes de mexer nas regras, leia os dois arquivos.

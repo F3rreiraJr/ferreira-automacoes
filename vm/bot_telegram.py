@@ -58,8 +58,10 @@ AGENTES = {
     "consulta": ("consultas.py", "perguntas rápidas (recebido, OS abertas/fechadas, contratos)", 300, False, None),
     "leads":    ("cruzar_leads.py", "leads do Chatmix que não foram abertos no SGP (mande antes a planilha do SGP aqui)",
                  600, False, None),
+    "avaliacao": ("analisar_atendimentos.py", "avaliação completa dos atendimentos: erros por tipo e por atendente", 600, False, None),
 }
 APELIDOS = {
+    "avaliacao": "avaliacao", "avaliação": "avaliacao", "avaliar": "avaliacao", "treinamento": "avaliacao",
     "caixa": "caixa", "contas": "caixa", "pagar": "caixa", "pagamentos": "caixa",
     "auditor": "auditor", "auditoria": "auditor", "atendimento": "auditor", "atendimentos": "auditor",
     "operacao": "operacao", "operação": "operacao", "painel": "operacao", "os": "operacao",
@@ -254,6 +256,7 @@ def texto_ajuda():
     L += ["", "O caixa aceita data: /caixa amanhã, /caixa dia 20, /caixa 15/12, /caixa sexta, /caixa semana",
           "", "Leads: mande aqui a planilha de leads do SGP (.xlsx ou .csv) OU copie a tabela da tela Pré-cadastro do SGP e cole numa "
           "mensagem (uma página por vez), e depois escreva: cruzar leads. Para apagar tudo da VM: apagar leads.",
+          "", "Ensinar a avaliação dos atendimentos: regra E05 errada | certa | desativar | ativar (2 votos 'errada' desligam a regra).",
           "", "Feedback da auditoria: toque nos botões que vêm depois do relatório das 7h05. Para rever o que você respondeu: feedback.",
           "", "Também respondo perguntas, por texto ou áudio:",
           "- quanto recebemos esta semana? / hoje / mês passado",
@@ -350,6 +353,16 @@ def executar(chat, agente, args):
         for parte in corpo.split("\n\n--------\n\n"):  # o resumo de gestão tem 2 mensagens
             responder(chat, parte)
             time.sleep(1)
+        if agente == "avaliacao":
+            try:
+                import comum
+                dia = datetime.now(TZ).strftime("%Y%m%d")
+                comum.telegram_enviar_botoes(
+                    "A avaliação ajudou? Toque e, se quiser, escreva uma frase. Isso ajusta as próximas.",
+                    [[("✅ Certa", f"fb:ana-{dia}:ok"), ("❌ Tem erro", f"fb:ana-{dia}:erro"),
+                      ("➕ Faltou algo", f"fb:ana-{dia}:falta")]])
+            except Exception:
+                pass
     finally:
         ocupado.release()
 
@@ -538,6 +551,27 @@ def registrar_feedback(reg):
     pasta = preparar_saida()["RELATORIO_DIR"]
     reg = {"quando": datetime.now(TZ).isoformat(timespec="seconds"), **reg}
     with open(os.path.join(pasta, FEEDBACK_ARQ), "a", encoding="utf-8") as f:
+        f.write(json.dumps(reg, ensure_ascii=False) + "\n")
+
+
+def tratar_regra(chat, texto):
+    """'regra E05 errada|certa|desativar|ativar': o dono ensina a avaliação dos atendimentos. Vale na próxima análise."""
+    m = re.fullmatch(r"regra\s+(e\d{2})\s+(errada|certa|desativar|ativar)", sem_acento(texto.lower()).strip("/ "))
+    if not m:
+        return False
+    registrar_feedback_regra({"regra": m[1].upper(), "voto": m[2]})
+    msg = {"errada": "Anotado: regra marcada como errada. Com 2 votos assim ela se desliga sozinha.",
+           "certa": "Anotado: regra confirmada.",
+           "desativar": "Regra desligada. Para ligar de novo: regra %s ativar." % m[1].upper(),
+           "ativar": "Regra ligada de novo."}[m[2]]
+    enviar(chat, msg)
+    return True
+
+
+def registrar_feedback_regra(reg):
+    pasta = preparar_saida()["RELATORIO_DIR"]
+    reg = {"quando": datetime.now(TZ).isoformat(timespec="seconds"), **reg}
+    with open(os.path.join(pasta, "regras_feedback.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
 
 
@@ -750,6 +784,8 @@ def tratar(msg):
     t_km = sem_acento(texto.lower()).strip("/ ")
     if t_km.startswith("km ") and any(x in t_km for x in ("semana", "ontem", "hoje", "mes", "dia", "/")):
         threading.Thread(target=km_rastreador, args=(chat, t_km), daemon=True).start()
+        return
+    if tratar_regra(chat, texto):
         return
     if sem_acento(texto.lower()).strip("/ ") in ("feedback", "ver feedback", "feedbacks"):
         mostrar_feedback(chat)
