@@ -59,8 +59,10 @@ AGENTES = {
     "leads":    ("cruzar_leads.py", "leads do Chatmix que não foram abertos no SGP (mande antes a planilha do SGP aqui)",
                  600, False, None),
     "avaliacao": ("analisar_atendimentos.py", "avaliação completa dos atendimentos: erros por tipo e por atendente", 600, False, None),
+    "comodato": ("explorar_comodato.py", "teste: o SGP informa equipamento/comodato por contrato? (só nomes de campos)", 300, False, None),
 }
 APELIDOS = {
+    "comodato": "comodato",
     "avaliacao": "avaliacao", "avaliação": "avaliacao", "avaliar": "avaliacao", "treinamento": "avaliacao",
     "caixa": "caixa", "contas": "caixa", "pagar": "caixa", "pagamentos": "caixa",
     "auditor": "auditor", "auditoria": "auditor", "atendimento": "auditor", "atendimentos": "auditor",
