@@ -24,11 +24,12 @@ def caminhos(o, pref=""):
 
 
 def main():
-    r = comum.sgp("/api/ura/listacontrato/", offset=0, limit=50)
-    chaves = [k for k, v in (r.items() if isinstance(r, dict) else []) if isinstance(v, list)]
-    print("Chaves da resposta:", ", ".join(r.keys()) if isinstance(r, dict) else type(r).__name__)
-    lista = r.get(chaves[0], []) if chaves else []
-    print(f"Contratos lidos: {len(lista)}")
+    r = comum.sgp("/api/ura/listacontrato/")
+    if isinstance(r, dict):
+        print("Chaves da resposta:", ", ".join(r.keys()))
+        r = r.get("contratos") or next((v for v in r.values() if isinstance(v, list)), [])
+    lista = [x for x in r if isinstance(x, dict)][:300]
+    print(f"Contratos lidos (amostra): {len(lista)}")
     achados = Counter()
     for c in lista:
         for caminho, v in caminhos(c):
