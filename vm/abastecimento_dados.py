@@ -58,6 +58,7 @@ LINHAS = [
     ('2026-11', 'Telecom', 'Uno branco', 'Gasolina aditivada', 2, 80.41, 502.53),
     ('2026-11', 'Telecom', 'Strada', 'Gasolina aditivada', 4, 128.0, 800.0),
     ('2026-11', 'Telecom', 'Siena', 'Gasolina aditivada', 2, 63.34, 399.13),
+    ('2026-12', 'Telecom', 'CB300', 'Gasolina aditivada', 1, 14.76, 90.0),
 ]
 # Quilometragem lida nas fotos do painel: (mês, veículo) -> (km inicial, km final, litros abastecidos depois da 1ª leitura)
 # km/l = (km final - km inicial) / litros. É uma ESTIMATIVA: os abastecimentos são em valor fixo (não é tanque cheio).
@@ -105,5 +106,6 @@ OBS = {
     ("2026-08", "Telecom"): "Sem abastecimento de Moto na pasta de agosto. Strada: a foto de 25/08 mostra o trip e não o total, então não deu para calcular km/l. Uno prata e Hilux sem foto de quilometragem.",
     ("2026-10", "Telecom"): "Notas da pasta somam R$ 2.893,69; o Pix pago ao posto em 31/10 foi R$ 3.398,71 (diferença de R$ 505,02: pode faltar nota na pasta).",
     ("2026-11", "Telecom"): "Mês em andamento (notas até 30/11). ATENÇÃO Strada: 4 abastecimentos de R$ 200 (32 L cada) e só 159 km rodados entre 09/11 e 30/11 (cerca de 1,7 km/l). Vale conferir.",
+    ('2026-12', 'Telecom'): 'Dezembro em andamento: por enquanto só o abastecimento da CB300 (07/12, vale combustível) foi lançado aqui. CB300 é outra moto (hodômetro: 34.392 km em 07/12).',
 }
-ATUALIZADO = "30/11/2026"
+ATUALIZADO = "07/12/2026"
