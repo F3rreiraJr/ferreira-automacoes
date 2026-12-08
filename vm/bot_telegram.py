@@ -60,8 +60,11 @@ AGENTES = {
                  600, False, None),
     "avaliacao": ("analisar_atendimentos.py", "avaliação completa dos atendimentos: erros por tipo e por atendente", 600, False, None),
     "comodato": ("explorar_comodato.py", "teste: o SGP informa equipamento/comodato por contrato? (só nomes de campos)", 300, False, None),
+    "ativacoes": ("relatorio_ativacoes.py", "ativações (contratos novos) e cancelamentos do ano, mês a mês", 300, False, None),
 }
 APELIDOS = {
+    "ativacoes": "ativacoes", "ativações": "ativacoes", "ativacao": "ativacoes", "ativação": "ativacoes",
+    "cancelamentos": "ativacoes", "cancelamento": "ativacoes",
     "comodato": "comodato",
     "avaliacao": "avaliacao", "avaliação": "avaliacao", "avaliar": "avaliacao", "treinamento": "avaliacao",
     "caixa": "caixa", "contas": "caixa", "pagar": "caixa", "pagamentos": "caixa",
